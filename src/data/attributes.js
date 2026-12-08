@@ -40,8 +40,8 @@ export function lineOfPos(pos) {
 export function keyGroupOfPos(pos) {
   if (pos === 'GK') return 'GK';
   if (pos === 'DL' || pos === 'DR' || pos === 'WBL' || pos === 'WBR') return 'FB';
-  if (/^D/.test(pos)) return 'CB';
   if (/^DM/.test(pos)) return 'DM';
+  if (/^D/.test(pos)) return 'CB';
   if (pos === 'AML' || pos === 'AMR' || pos === 'ML' || pos === 'MR') return 'W';
   if (/^AM/.test(pos)) return 'AM';
   if (/^ST/.test(pos)) return 'ST';

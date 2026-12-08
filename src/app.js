@@ -72,17 +72,43 @@ export function topbar(app, title, sub = '', right = '') {
 
 // ── 시작 ──
 // 화면 맞춤: 실제로 보이는 영역(visualViewport) 기준으로 왼쪽 위에서 확대 → 터치 좌표 어긋남 방지
+// - 가로 터치 기기는 좌우 0.5cm(약 32px)씩 비움 (아이폰 전면 카메라·스피커 가림 방지)
+// - 입력 중 키보드로 보이는 높이만 줄면 배율은 그대로 두고 입력칸이 보이도록 화면만 위로 옮김
+const SIDE_PAD = 32;
+let fit = null;   // 마지막으로 맞춘 크기 {w, h, k, tx, ty}
+function typing() {
+  const a = document.activeElement;
+  return !!a && !!app.root && app.root.contains(a) && ((a.tagName === 'INPUT' && !/^(checkbox|radio|file|range|button)$/.test(a.type)) || a.tagName === 'TEXTAREA');
+}
 function scaleStage() {
   const st = document.getElementById('stage');
   const vv = window.visualViewport;
   const w = vv ? vv.width : window.innerWidth, h = vv ? vv.height : window.innerHeight;
-  const k = Math.min(w / 844, h / 390);
-  st.style.transform = `translate(${Math.round((w - 844 * k) / 2)}px, ${Math.round((h - 390 * k) / 2)}px) scale(${k})`;
+  if (fit && typing() && Math.abs(w - fit.w) < 2 && h < fit.h - 40) {
+    const top = vv ? vv.offsetTop : 0;
+    const r = document.activeElement.getBoundingClientRect();
+    const cur = fit.shift || 0;
+    let shift = cur;
+    if (r.bottom + 8 > top + h) shift = cur - (r.bottom + 8 - (top + h));
+    else if (r.top - 8 < top) shift = cur + (top - (r.top - 8));
+    shift = Math.min(0, shift);
+    fit.shift = shift;
+    st.style.transform = `translate(${fit.tx}px, ${fit.ty + shift}px) scale(${fit.k})`;
+    return false;
+  }
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const pad = coarse && w > h ? SIDE_PAD : 0;
+  const k = Math.min((w - 2 * pad) / 844, h / 390);
+  const tx = Math.round((w - 844 * k) / 2), ty = Math.round((h - 390 * k) / 2);
+  st.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+  const changed = !fit || Math.abs(fit.k - k) > 1e-4;
+  fit = { w, h, k, tx, ty, shift: 0 };
   app.scale = k;
   window.scrollTo(0, 0);
+  return changed;
 }
 let rsT = 0;
-function onResize() { scaleStage(); clearTimeout(rsT); rsT = setTimeout(() => { scaleStage(); app.render(); }, 300); }
+function onResize() { scaleStage(); clearTimeout(rsT); rsT = setTimeout(() => { if (scaleStage()) app.render(); }, 300); }
 
 export function boot() {
   app.root = document.getElementById('stage');
@@ -93,6 +119,8 @@ export function boot() {
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+  app.root.addEventListener('focusin', () => setTimeout(scaleStage, 50));
+  app.root.addEventListener('focusout', () => setTimeout(() => { if (!typing()) scaleStage(); }, 120));
   app.root.addEventListener('click', ev => {
     const a = ev.target.closest('[data-a]');
     if (!a || a.disabled) return;

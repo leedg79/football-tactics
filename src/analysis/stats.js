@@ -39,7 +39,7 @@ export function teamStats(log) {
   const S = [0, 1].map(ti => ({
     goals: log.score[ti], shots: 0, onTarget: 0, xg: 0, passes: 0, passOk: 0, passAcc: 0, progPasses: 0, crosses: 0, crossOk: 0,
     tackles: 0, tacklesWon: 0, interceptions: 0, fouls: 0, corners: 0, offsides: 0, saves: 0, possession: poss[ti],
-    distance: 0, pressures: 0,
+    distance: 0, pressures: 0, combos: 0, combosOk: 0, overlaps: 0, overlapsOk: 0,
   }));
   for (const e of log.events) {
     const s = S[e.team];
@@ -53,6 +53,8 @@ export function teamStats(log) {
       case 'corner': s.corners++; break;
       case 'offside': s.offsides++; break;
       case 'save': s.saves++; break;
+      case 'move': if (e.kind === 'onetwo' || e.kind === 'thirdman') s.combos++; else s.overlaps++; break;
+      case 'moveOk': if (e.kind === 'onetwo' || e.kind === 'thirdman') s.combosOk++; else s.overlapsOk++; break;
     }
   }
   for (const s of S) s.passAcc = s.passes ? Math.round(s.passOk / s.passes * 100) : 0;

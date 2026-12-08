@@ -96,9 +96,46 @@ export function defaultRole(player, pos, formName, prefer = null) {
     let s = roleScore(player, r.id);
     if (prefer === 'att') s += (r.base.attack || 3) * 1.2;
     if (prefer === 'def') s += (r.base.defend || 3) * 1.2;
+    if (!prefer || prefer === 'bal') {
+      // 기본(균형) 선택 보정: 가장 수비적인 역할로만 채워지지 않게
+      if (r.group === 'FB' || r.group === 'WB') s += ((r.base.attack || 3) - 1) * 0.6;
+      if (r.group === 'W' || r.group === 'AM') s += (r.base.defend || 2) * 0.8;
+      if (r.group === 'CM') s += Math.max(0, r.vec.fwd) * 1.2;
+      if (r.group === 'CB' && r.name === '커버') s -= 1;
+    }
     if (s > bs) { bs = s; best = r; }
   }
   return best.id;
+}
+// 같은 줄 중앙 MF·수비형 MF가 같은 역할이면 두 번째 선수는 다른 성격의 역할로 (예: 딥라잉 + 박스투박스)
+function diversify(roles, slots, players, formName) {
+  const out = roles.slice();
+  for (const grp of ['CM', 'DM']) {
+    const idx = slots.map((s, i) => i).filter(i => ROLES[out[i]].group === grp);
+    if (idx.length < 2) continue;
+    const seen = new Set();
+    for (const i of idx.sort((a, b) => roleScore(players[b], out[b]) - roleScore(players[a], out[a]))) {
+      if (!seen.has(out[i])) { seen.add(out[i]); continue; }
+      const prevFwd = Math.max(...[...seen].map(id => ROLES[id].vec.fwd));
+      const list = rolesForPos(slots[i].pos, backCountOf(formName), false).filter(r => !seen.has(r.id));
+      let best = null, bs = -1e9;
+      for (const r of list) { const sc = roleScore(players[i], r.id) + (prevFwd < 0.5 ? r.vec.fwd * 3 : -Math.abs(r.vec.fwd) * 2); if (sc > bs) { bs = sc; best = r; } }
+      if (best) { out[i] = best.id; seen.add(best.id); }
+    }
+  }
+  return out;
+}
+// 센터백 역할 섞기: 같은 수비 전용 역할 둘 대신 패스 좋은 선수를 볼 플레잉 디펜더로
+function mixCentreBacks(roles, slots, players, formName) {
+  const cb = slots.map((s, i) => i).filter(i => /^DC/.test(slots[i].pos));
+  if (cb.length < 2 || backCountOf(formName) !== 4) return roles;
+  if (cb.some(i => ROLES[roles[i]].name === '볼 플레잉 디펜더' || ROLES[roles[i]].name === '리베로')) return roles;
+  const bpd = rolesForPos('DC', 4, true).find(r => r.name === '볼 플레잉 디펜더');
+  if (!bpd) return roles;
+  const pass = p => p.attrs.passing + p.attrs.vision + p.attrs.composure + p.attrs.firstTouch;
+  const best = cb.slice().sort((a, b) => pass(players[b]) - pass(players[a]))[0];
+  const out = roles.slice(); out[best] = bpd.id;
+  return out;
 }
 export function defaultDuty(roleId, prefer = 'bal') {
   const d = ROLES[roleId].duties;
@@ -114,7 +151,7 @@ export function makeTactic(team, formName = '4-3-3 원볼란치', prefer = null)
     name: 'A 기본 전술',
     formation: formName,
     lineup,
-    roles: slots.map((s, i) => defaultRole(byId[lineup[i]], s.pos, formName, prefer)),
+    roles: diversify(mixCentreBacks(slots.map((s, i) => defaultRole(byId[lineup[i]], s.pos, formName, prefer)), slots, lineup.map(id => byId[id]), formName), slots, lineup.map(id => byId[id]), formName),
     duties: slots.map((s, i) => null),
     free: slots.map(() => false),
     detail: slots.map(() => ({})),
@@ -188,32 +225,104 @@ export function effectiveSliders(t, i, player) {
 }
 
 // ── 국면 위치 ───────────────────────────────────────────────
+// 공격 시 = 상대 수비가 갖춰진 뒤의 공략 형태(공이 상대 진영 75m 근처일 때 기준 위치)
+// 수비 시 = 블록 모양(상대 공 위치에 따라 엔진이 블록 전체를 이동)
+export const LANE_Y = [7, 20, 34, 48, 61];
+export const LANE_NAME = ['왼쪽 측면', '왼쪽 하프스페이스', '중앙', '오른쪽 하프스페이스', '오른쪽 측면'];
+const FRONT5 = [[77, 7, 'W'], [80, 20, 'H'], [83, 34, 'C'], [80, 48, 'H'], [77, 61, 'W']];
+const ATT_TPL = {
+  '2-3-5': { pen: 0, pts: [[51, 24, 'B'], [51, 44, 'B'], [62, 21, 'M'], [60, 34, 'M'], [62, 47, 'M'], ...FRONT5] },
+  '3-2-5': { pen: 0, pts: [[50, 16, 'B'], [49, 34, 'B'], [50, 52, 'B'], [62, 27, 'M'], [62, 41, 'M'], ...FRONT5] },
+  '4-2-4': { pen: 9, pts: [[47, 11, 'B'], [46, 27, 'B'], [46, 41, 'B'], [47, 57, 'B'], [61, 27, 'M'], [61, 41, 'M'], [77, 9, 'W'], [81, 27, 'H'], [81, 41, 'H'], [77, 59, 'W']] },
+};
+const LINE_OF = { B: 0, M: 1, W: 2, H: 2, C: 2 };
+const ATT_PREF = { CB: 0, FB: 0.75, WB: 1.5, DM: 0.85, CM: 1.15, WM: 1.6, AM: 1.85, W: 2, ST: 2.1 };
+// 공격 시 얼마나 앞줄로 가려는지 (0 뒷줄 ~ 2 최전방)
+function attPref(role, e) {
+  if (role.name === '하프백') return -0.2;
+  if (/인버티드 (풀백|윙백)/.test(role.name)) return 1.05;
+  return ATT_PREF[role.group] + (role.group === 'CB' ? 0.3 : 0.45) * role.vec.fwd + 0.12 * (e.attack - 3);
+}
+function autoAttack(slots, roles, eff, tm) {
+  const idx = slots.map((s, i) => i).filter(i => slots[i].pos !== 'GK');
+  const info = idx.map(i => {
+    const role = ROLES[roles[i]], e = eff[i], s = slots[i];
+    const side = clamp(Math.abs(s.y - 34) / 26, 0, 1);
+    const wp = clamp(side * (1 - (e.width - 1) / 4 * 0.85) + (role.group === 'CM' && role.vec.inside < 0 ? 0.15 : 0), 0, 1);
+    return { i, role, g: role.group, p: attPref(role, e), wp, s };
+  });
+  let best = null;
+  for (const [name, tpl] of Object.entries(ATT_TPL)) {
+    const cost = info.map(q => tpl.pts.map(([x, y, lane]) => {
+      const line = LINE_OF[lane];
+      let c = Math.abs(q.p - line) * 18 + Math.abs(q.s.y - y) * 0.25;
+      if ((q.s.y - 34) * (y - 34) < -40) c += 12;                        // 반대편 측면으로 넘어가지 않게
+      if (lane === 'W') c += (1 - q.wp) * 14 + (q.g === 'ST' ? 10 : 0);
+      if (lane === 'H') c += Math.max(0, q.wp - 0.6) * 15;
+      if (lane === 'C') c += q.g === 'ST' ? 0 : q.g === 'AM' ? 4 : 9;
+      if (q.g === 'CB' && line >= 1) c += 15;
+      return c;
+    }));
+    const asg = hungarian(cost);
+    const total = asg.reduce((s, j, k) => s + cost[k][j], 0) + tpl.pen;
+    if (!best || total < best.total) best = { name, tpl, asg, total };
+  }
+  const pos = {}, notes = [];
+  info.forEach((q, k) => {
+    const [x, y, lane] = best.tpl.pts[best.asg[k]];
+    const e = eff[q.i];
+    pos[q.i] = { x: x + clamp((e.attack - 3) * 1.2, -3, 3), y: 34 + (y - 34) * (0.86 + 0.07 * (tm.attWidth - 1)) };
+    if (LINE_OF[lane] === 2 && q.p < (lane === 'W' ? 1.0 : 1.35)) {
+      const li = LANE_Y.reduce((b, ly, n) => Math.abs(ly - y) < Math.abs(LANE_Y[b] - y) ? n : b, 0);
+      notes.push({ mode: 'att', slot: q.i, text: `${LANE_NAME[li]} 담당 공격수 없음 — ${q.role.name}이(가) 올라가서 메움` });
+    }
+  });
+  return { name: best.name, pos, notes };
+}
+function autoDefend(slots, roles, eff, tm) {
+  const idx = slots.map((s, i) => i).filter(i => slots[i].pos !== 'GK');
+  const isWB = i => /^WB/.test(slots[i].pos);
+  let back = idx.filter(i => slots[i].x < 30);
+  if (back.length === 3) back = back.concat(idx.filter(i => isWB(i) && !back.includes(i)));
+  const rest = idx.filter(i => !back.includes(i));
+  let front = rest.filter(i => /^ST/.test(slots[i].pos));
+  // 수비 가담이 가장 낮은 공격 역할만 위에 남김
+  const lazy = rest.filter(i => !front.includes(i) && /^AM/.test(slots[i].pos) && eff[i].defend <= 1.6);
+  front = front.concat(lazy.sort((a, b) => eff[a].defend - eff[b].defend)).slice(0, 2);
+  if (!front.length) { const am = rest.filter(i => /^AM/.test(slots[i].pos)).sort((a, b) => eff[a].defend - eff[b].defend); if (am.length) front = [am[0]]; }
+  let mid = rest.filter(i => !front.includes(i));
+  const pos = {};
+  const byY = arr => arr.slice().sort((a, b) => slots[a].y - slots[b].y);
+  const spread = (arr, x, gap) => byY(arr).forEach((i, k) => { pos[i] = { x, y: 34 + (k - (arr.length - 1) / 2) * gap }; });
+  spread(back, 20, back.length >= 5 ? 11.5 : back.length === 4 ? 14 : 12);
+  let rows = [back.length];
+  const dms = mid.filter(i => /^DM/.test(slots[i].pos));
+  if (mid.length === 5 && dms.length === 1) { pos[dms[0]] = { x: 28, y: 34 }; spread(mid.filter(i => i !== dms[0]), 36, 13); rows.push(1, 4); }
+  else { spread(mid, 35, mid.length >= 5 ? 11 : mid.length === 4 ? 13 : 12); rows.push(mid.length); }
+  if (front.length === 2 && front.some(i => /^AMC/.test(slots[i].pos)) && front.some(i => /^ST/.test(slots[i].pos))) {
+    for (const i of front) pos[i] = /^ST/.test(slots[i].pos) ? { x: 50, y: 34 } : { x: 43, y: 34 };
+    rows.push(1, 1);
+  } else if (front.length) { spread(front, 49, 13); rows.push(front.length); }
+  for (const i of idx) {
+    const e = eff[i];
+    pos[i] = { x: pos[i].x - (e.defend - 3) * 0.8 + (e.press - 3) * 0.6, y: 34 + (pos[i].y - 34) * (0.9 + 0.05 * (tm.defWidth - 3)) };
+  }
+  return { name: rows.join('-'), pos };
+}
+
 export function phasePositions(t, players) {
   const slots = slotsOf(t.formation);
   const tm = t.team;
   const eff = slots.map((s, i) => effectiveSliders(t, i, players[i]));
+  const autoA = autoAttack(slots, t.roles, eff, tm), autoD = autoDefend(slots, t.roles, eff, tm);
   const out = slots.map((s, i) => {
-    const role = ROLES[t.roles[i]], e = eff[i], v = role.vec;
+    const e = eff[i];
     if (s.pos === 'GK') return { base: { x: s.x, y: s.y }, att: { x: 9 + (e.attack - 1) * 1.5, y: 34 }, def: { x: 5, y: 34 } };
-    const side = s.y < 30 ? -1 : s.y > 38 ? 1 : 0;
-    // 공격 시
-    let ax = s.x + 8 + v.fwd * (3 + 3.2 * (e.attack - 1)) + (e.runs - 3) * 1.5 - (e.drop - 3) * 2;
-    let ay = s.y;
-    if (side) {
-      const inward = v.inside * (e.width - 1) / 4;      // 0 측면 유지 ~ 1 안쪽
-      const toLine = (1 - inward);
-      const wideY = side < 0 ? 5 : 63;
-      ay = s.y + (wideY - s.y) * 0.5 * toLine * (e.attack >= 3 ? 1 : 0.4) + (34 - s.y) * inward * 0.55;
-    }
-    if (role.name === '하프백') { ax = 24; ay = 34; }
-    ay = 34 + (ay - 34) * (0.86 + 0.07 * (tm.attWidth - 1));
-    // 수비 시
-    let dx = s.x - 3 - (e.defend - 3) * 2.2 + (e.press - 3) * 1.2;
-    let dy = 34 + (s.y - 34) * (0.78 + 0.05 * (tm.defWidth - 1));
-    if (role.group === 'WB' || (role.group === 'FB' && slots.length && s.pos.startsWith('WB'))) dx = Math.min(dx, 24);
-    return { base: { x: s.x, y: s.y }, att: { x: clamp(ax, 14, 90), y: clamp(ay, 3, 65) }, def: { x: clamp(dx, 10, 70), y: clamp(dy, 4, 64) } };
+    const a = autoA.pos[i], d = autoD.pos[i];
+    return { base: { x: s.x, y: s.y }, att: { x: clamp(a.x, 14, 90), y: clamp(a.y, 3, 65) }, def: { x: clamp(d.x, 10, 70), y: clamp(d.y, 4, 64) } };
   });
   const msgs = [];
+  const notes = t.attackShape === 'auto' || !ATTACK_SHAPES[t.attackShape] ? autoA.notes : [];
   for (const [mode, key, table] of [['att', 'attackShape', ATTACK_SHAPES], ['def', 'defendShape', DEFEND_SHAPES]]) {
     const shapeName = t[key];
     if (!shapeName || shapeName === 'auto' || !table[shapeName]) continue;
@@ -237,7 +346,7 @@ export function phasePositions(t, players) {
       out[i][mode] = { x: clamp(nx, 10, 92), y: clamp(ny, 3, 65) };
     });
   }
-  return { slots, pos: out, eff, msgs };
+  return { slots, pos: out, eff, msgs, notes, auto: { att: autoA.name, def: autoD.name } };
 }
 
 // 불일치 비용 (능력치 보정값) — 숙련도 15 이상이면 절반
@@ -252,15 +361,17 @@ export function mismatchPenalty(sev, prof) {
 export function tacticMetrics(t, players) {
   const { pos, eff, slots } = phasePositions(t, players);
   const outfield = pos.filter((p, i) => slots[i].pos !== 'GK');
-  const rest = outfield.filter(p => p.att.x < 46).length;
-  const trans = outfield.reduce((s, p) => s + Math.hypot(p.att.x - p.def.x, p.att.y - p.def.y), 0) / outfield.length;
+  const rest = outfield.filter(p => p.att.x < 66).length;   // 공격 정착 시 뒷줄·중간 줄(앞선 5명 제외)
+  // 전환 부담: 공격 정착 위치에서 공을 잃었을 때 중간 블록(뒷줄 33m)의 수비 자리까지 돌아가는 평균 거리
+  const minDef = Math.min(...outfield.map(p => p.def.x));
+  const trans = outfield.reduce((s, p) => s + Math.hypot(p.att.x - (p.def.x - minDef + 33), p.att.y - p.def.y), 0) / outfield.length;
   const load = eff.reduce((s, e, i) => s + (slots[i].pos === 'GK' ? 0 : (e.attack + e.defend + e.press) / 3), 0) / 10;
   const defs = players.filter((p, i) => /^D|WB/.test(slots[i].pos) && slots[i].pos !== 'GK');
   const defPace = defs.reduce((s, p) => s + (p.attrs.pace + p.attrs.acceleration) / 2, 0) / Math.max(1, defs.length);
   const behind = (t.team.line - 1) * 18 + (t.team.offsideTrap ? 6 : 0) - (defPace - 70);
   return {
     rest, restLevel: rest >= 5 ? 'ok' : rest === 4 ? 'warn' : 'bad',
-    transition: trans, transLevel: trans < 18 ? 'ok' : trans < 24 ? 'warn' : 'bad',
+    transition: trans, transLevel: trans < 26 ? 'ok' : trans < 32 ? 'warn' : 'bad',
     load, loadLevel: load < 3.2 ? 'ok' : load < 3.8 ? 'warn' : 'bad',
     behind, behindLevel: behind < 20 ? 'ok' : behind < 40 ? 'warn' : 'bad',
     defPace: Math.round(defPace),

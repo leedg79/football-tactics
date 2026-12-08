@@ -69,7 +69,7 @@ function statBars(log) {
   const [a, b] = S;
   return `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px">
     <div>${row('점유율', a.possession + '%', b.possession + '%', a.possession, b.possession)}${row('슈팅 (유효)', `${a.shots} (${a.onTarget})`, `${b.shots} (${b.onTarget})`, a.shots, b.shots)}${row('기대 득점 xG', a.xg.toFixed(2), b.xg.toFixed(2), a.xg, b.xg)}
-      ${row('패스 (성공률)', `${a.passes} (${a.passAcc}%)`, `${b.passes} (${b.passAcc}%)`, a.passes, b.passes)}${row('전진 패스', a.progPasses, b.progPasses)}${row('크로스 (성공)', `${a.crosses} (${a.crossOk})`, `${b.crosses} (${b.crossOk})`, a.crosses, b.crosses)}</div>
+      ${row('패스 (성공률)', `${a.passes} (${a.passAcc}%)`, `${b.passes} (${b.passAcc}%)`, a.passes, b.passes)}${row('전진 패스', a.progPasses, b.progPasses)}${row('크로스 (성공)', `${a.crosses} (${a.crossOk})`, `${b.crosses} (${b.crossOk})`, a.crosses, b.crosses)}${row('원투·3자 움직임 (연결)', `${a.combos} (${a.combosOk})`, `${b.combos} (${b.combosOk})`, a.combos, b.combos)}${row('오버랩·언더랩 (연결)', `${a.overlaps} (${a.overlapsOk})`, `${b.overlaps} (${b.overlapsOk})`, a.overlaps, b.overlaps)}</div>
     <div>${row('태클 (성공)', `${a.tackles} (${a.tacklesWon})`, `${b.tackles} (${b.tacklesWon})`, a.tacklesWon, b.tacklesWon)}${row('가로채기', a.interceptions, b.interceptions)}${row('선방', a.saves, b.saves)}
       ${row('파울', a.fouls, b.fouls)}${row('코너킥', a.corners, b.corners)}${row('오프사이드', a.offsides, b.offsides)}${row('뛴 거리 km', a.distance, b.distance)}</div></div>`;
 }

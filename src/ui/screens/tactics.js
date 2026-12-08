@@ -34,7 +34,7 @@ function phaseCards(app) {
   const outf = (mode) => pp.pos.filter((p, i) => pp.slots[i].pos !== 'GK').map(p => p[mode]);
   const rowsName = (pts) => { const xs = [...pts].sort((a, b) => a.x - b.x); const rows = []; let cur = []; for (const p of xs) { if (cur.length && p.x - cur[cur.length - 1].x > 6) { rows.push(cur.length); cur = []; } cur.push(p); } if (cur.length) rows.push(cur.length); return rows.join('-'); };
   const card = (label, color, key, mode) => {
-    const name = t[key] === 'auto' ? rowsName(outf(mode)) : t[key];
+    const name = t[key] === 'auto' ? (pp.auto?.[mode] || rowsName(outf(mode))) : t[key];
     return `<button class="card" data-a="sheet" data-s="${key}" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:4px;padding:6px 7px;color:#fff;text-align:left">
       <span style="display:flex;align-items:center;gap:5px;width:100%"><span style="width:6px;height:6px;border-radius:50%;background:${color};box-shadow:0 0 6px ${color}"></span><span style="font-size:10px;font-weight:700;color:${color}">${label}</span><span style="flex:1"></span>${I.chevR}</span>
       <span style="display:flex;align-items:baseline;gap:5px;width:100%"><span class="num ell" data-fit style="font-weight:700;font-size:17px;line-height:1">${esc(name)}</span><span class="lbl">${t[key] === 'auto' ? '자동' : '지정'}</span></span>
@@ -237,14 +237,15 @@ function previewPanel(app) {
     return `<div class="alert"><i>!</i><span>${esc(shortName(p))}(${sl.pos}) ${mm.mode === 'att' ? '공격 시' : '수비 시'} ${mm.sev === 'severe' ? '역할과 크게 다른 줄' : '역할과 다른 줄'}로 ${mm.moved}m 이동 · ${mm.sev === 'severe' ? '판단력·포지셔닝·집중력 −10, 팀워크 −6' : '판단력·포지셔닝 −4'}${profAt(p, sl.pos) >= 15 ? ' (숙련도 15 이상이라 절반)' : ''}</span></div>`;
   }).join('');
   const extra = [];
+  if (mode === 'att') for (const nt of pp.notes || []) extra.push(`<div class="alert"><i>!</i><span>${esc(nt.text)}</span></div>`);
   if (m.restLevel !== 'ok') extra.push(`<div class="alert"><i>!</i><span>공격 시 휴식 수비 ${m.rest}명 · 볼을 잃으면 역습에 약함</span></div>`);
   if (m.loadLevel === 'bad') extra.push(`<div class="alert"><i>!</i><span>공격·수비·압박 부담이 큰 지시가 많음 · 후반 체력 저하</span></div>`);
   const shape = mode === 'att' ? t.attackShape : mode === 'def' ? t.defendShape : t.formation;
   return s + `<div class="card scroll" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding:8px 10px">
     <div class="seg">${[['base', '기본'], ['att', '공격 시'], ['def', '수비 시']].map(([k, l]) => `<button class="${mode === k ? 'on ' + (k === 'base' ? '' : k) : ''}" data-a="pmode" data-m="${k}">${l}</button>`).join('')}</div>
-    <div style="display:flex;align-items:baseline;gap:8px"><span class="num ell" data-fit style="font-weight:700;font-size:22px;line-height:1;color:${col}">${esc(shape === 'auto' ? '자동' : shape)}</span><span class="lbl">${mode === 'base' ? '기본 배치' : shape === 'auto' ? '역할·성향으로 자동 계산' : '지정 포메이션'}</span></div>
+    <div style="display:flex;align-items:baseline;gap:8px"><span class="num ell" data-fit style="font-weight:700;font-size:22px;line-height:1;color:${col}">${esc(shape === 'auto' ? '자동 ' + (pp.auto?.[mode] || '') : shape)}</span><span class="lbl">${mode === 'base' ? '기본 배치' : shape === 'auto' ? (mode === 'att' ? '역할로 5레인 자동 배정' : '역할로 블록 자동 구성') : '지정 포메이션'}</span></div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
-      ${tile('휴식 수비', m.rest + '명', m.restLevel, m.rest / 7 * 100)}${tile('전환 부담', m.transLevel === 'ok' ? '보통' : m.transLevel === 'warn' ? '높음' : '매우 높음', m.transLevel, Math.min(100, m.transition / 30 * 100))}
+      ${tile('휴식 수비', m.rest + '명', m.restLevel, m.rest / 7 * 100)}${tile('전환 부담', m.transLevel === 'ok' ? '보통' : m.transLevel === 'warn' ? '높음' : '매우 높음', m.transLevel, Math.min(100, m.transition / 36 * 100))}
       ${tile('체력 부담', m.loadLevel === 'ok' ? '보통' : m.loadLevel === 'warn' ? '높음' : '매우 높음', m.loadLevel, Math.min(100, m.load / 5 * 100))}${tile('뒷공간', m.behindLevel === 'ok' ? '안정' : m.behindLevel === 'warn' ? '주의' : '위험', m.behindLevel, Math.min(100, Math.max(5, m.behind)))}
     </div>${msgs}${extra.join('')}${!msgs && !extra.length ? '<span class="lbl">불일치 경고 없음</span>' : ''}</div>`;
 }

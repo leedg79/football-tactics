@@ -61,11 +61,11 @@ export const DEFEND_SHAPES = {
 // 줄 인원수로 좌표 만들기. 공격 시는 넓고 길게, 수비 시는 좁고 짧게
 export function shapePoints(rows, mode) {
   const n = rows.length;
-  const x0 = mode === 'att' ? 40 : 20, x1 = mode === 'att' ? 80 : 58;
+  const x0 = mode === 'att' ? 50 : 20, x1 = mode === 'att' ? 81 : 56;   // 공격 시 = 상대 진영 공략 형태(공 75m 기준)
   const pts = [];
   rows.forEach((cnt, r) => {
     const x = n === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * r / (n - 1);
-    const span = mode === 'att' ? (cnt >= 5 ? 56 : cnt === 4 ? 48 : cnt === 3 ? 34 : cnt === 2 ? 20 : 0)
+    const span = mode === 'att' ? (cnt >= 5 ? 54 : cnt === 4 ? 48 : cnt === 3 ? 34 : cnt === 2 ? 20 : 0)
                                 : (cnt >= 5 ? 50 : cnt === 4 ? 40 : cnt === 3 ? 26 : cnt === 2 ? 16 : 0);
     for (let i = 0; i < cnt; i++) {
       const y = cnt === 1 ? 34 : 34 - span / 2 + span * i / (cnt - 1);

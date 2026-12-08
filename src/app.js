@@ -1,0 +1,111 @@
+// 앱 셸 — 상태, 화면 전환, 저장
+import { makeTeam, mirrorTeam } from './data/generator.js';
+import { makeTactic, fillDuties } from './tactics/resolve.js';
+import { aiTactic } from './ai/manager.js';
+import { loadState, saveState } from './save/store.js';
+import { esc, I, EMBLEM, fitText } from './ui/dom.js';
+import * as Home from './ui/screens/home.js';
+import * as Squad from './ui/screens/squad.js';
+import * as Profile from './ui/screens/profile.js';
+import * as Tactics from './ui/screens/tactics.js';
+import * as Match from './ui/screens/match.js';
+import * as Records from './ui/screens/records.js';
+
+const SCREENS = { home: Home, squad: Squad, profile: Profile, tactics: Tactics, match: Match, records: Records };
+const RAIL = [['home', '홈', I.home], ['squad', '선수단', I.squad], ['tactics', '전술', I.tac], ['match', '경기', I.match], ['records', '기록', I.data]];
+
+function newState() {
+  const our = makeTeam({ name: '우리 팀', short: 'OUR', seed: Math.floor(Math.random() * 1e6), ovr: 90, line: 'bal', kit: '#f4f1ff', kitText: '#1b1533' });
+  const A = fillDuties(makeTactic(our, '4-3-3 원볼란치'));
+  our.tactics = { A: { ...A, name: 'A 기본' }, B: { ...JSON.parse(JSON.stringify(A)), name: 'B 리드 시' }, C: { ...JSON.parse(JSON.stringify(A)), name: 'C 추격 시' } };
+  our.active = 'A';
+  delete our.tactic;
+  const oppCfg = { name: '상대 팀', ovr: 90, line: 'bal', style: 'none', seed: Math.floor(Math.random() * 1e6), foreignRate: 0.4, mirror: false };
+  return { v: 1, our, oppCfg, opp: buildOpp(our, oppCfg), history: [] };
+}
+
+export function buildOpp(our, cfg) {
+  const t = cfg.mirror ? mirrorTeam({ ...our, tactic: undefined }, `${our.name} (거울)`) : makeTeam({ name: cfg.name, short: 'OPP', seed: cfg.seed, ovr: cfg.ovr, line: cfg.line, style: cfg.style, foreignRate: cfg.foreignRate, kit: '#ff6b6b', kitText: '#2a0a0a' });
+  if (cfg.mirror) { t.teamColor = { line: cfg.line, style: cfg.style }; delete t.tactics; delete t.active; }
+  t.tactic = aiTactic(t, cfg.seed % 1000);
+  return t;
+}
+
+export const app = {
+  state: null,
+  ui: { screen: 'tactics', tab: 'lineup', sel: null, pick: null, sheet: null, panel: null, profile: null, profileTeam: 'our', profileTab: 'info', editing: null, teamTab: 'def', previewMode: 'att', squadTeam: 'our', recordId: null, reportTab: 'summary' },
+  root: null,
+  get tactic() { return this.state.our.tactics[this.state.our.active]; },
+  set tactic(t) { this.state.our.tactics[this.state.our.active] = t; },
+  save() { saveState(this.state); },
+  go(screen, extra = {}) { if (screen !== this.ui.screen) SCREENS[this.ui.screen].leave?.(this); Object.assign(this.ui, { screen, sheet: null, editing: null }, extra); this.render(); },
+  toast(msg, ms = 1800) {
+    const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+    document.getElementById('stage').appendChild(t); setTimeout(() => t.remove(), ms);
+  },
+  render() {
+    const S = SCREENS[this.ui.screen];
+    const railKey = this.ui.screen === 'profile' ? 'squad' : this.ui.screen;
+    const rail = `<nav class="rail"><div class="emb">${EMBLEM}</div>${RAIL.map(([k, l, ic]) => `<button data-a="nav" data-to="${k}" class="${railKey === k ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}</nav>`;
+    this.root.innerHTML = rail + `<div class="main">${S.render(this)}</div>`;
+    S.after && S.after(this, this.root);
+    fitText(this.root);
+  },
+  act(name, ds, ev) {
+    const S = SCREENS[this.ui.screen];
+    if (S.actions && S.actions[name]) return S.actions[name](this, ds, ev);
+    if (name === 'noop') return;
+    if (name === 'nav') return this.go(ds.to);
+    if (name === 'closeSheet') { this.ui.sheet = null; return this.render(); }
+    if (name === 'save') { this.save(); return this.toast('저장했음'); }
+  },
+};
+
+// 공통 상단 바
+export function topbar(app, title, sub = '', right = '') {
+  const t = app.state.our;
+  const tacBtn = `<button class="btn" data-a="tacMenu" style="padding:0 8px 0 4px;color:#fff"><span class="btn pri" style="width:22px;height:22px;padding:0;border-radius:6px;font:700 13px var(--n)">${t.active}</span>${esc(t.tactics[t.active].name.replace(/^[ABC] /, ''))}${I.chevD}</button>`;
+  return `<div class="top"><h1>${esc(title)}</h1>${tacBtn}<span class="sub ell" data-fit>${sub}</span><span style="flex:1"></span>${right}
+  <button class="btn icon" data-a="save" aria-label="저장">${I.save}</button>
+  <button class="btn gold" data-a="nav" data-to="match">경기${I.next}</button></div>`;
+}
+
+// ── 시작 ──
+function scaleStage() {
+  const st = document.getElementById('stage');
+  const k = Math.min(window.innerWidth / 844, window.innerHeight / 390);
+  st.style.transform = `scale(${k})`;
+  app.scale = k;
+}
+
+export function boot() {
+  app.root = document.getElementById('stage');
+  app.state = loadState();
+  if (!app.state || app.state.v !== 1) { app.state = newState(); app.save(); }
+  if (!app.state.opp?.tactic) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
+  scaleStage();
+  window.addEventListener('resize', () => { scaleStage(); app.render(); });
+  app.root.addEventListener('click', ev => {
+    const a = ev.target.closest('[data-a]');
+    if (!a || a.disabled) return;
+    if (a.dataset.a === 'tacMenu') { app.ui.sheet = 'tacMenu'; return app.render(); }
+    if (a.dataset.a === 'tacSel') { app.state.our.active = a.dataset.k; app.ui.sheet = null; app.save(); return app.render(); }
+    if (a.dataset.a === 'tacCopy') { const o = app.state.our; o.tactics[a.dataset.k] = { ...JSON.parse(JSON.stringify(o.tactics[o.active])), name: o.tactics[a.dataset.k].name }; app.save(); app.toast(`${o.active} 전술을 ${a.dataset.k}로 복사했음`); return app.render(); }
+    app.act(a.dataset.a, a.dataset, ev);
+  });
+  app.root.addEventListener('change', ev => { const a = ev.target.closest('[data-c]'); if (a) app.act(a.dataset.c, { ...a.dataset, value: ev.target.value, checked: ev.target.checked }, ev); });
+  app.root.addEventListener('input', ev => { const a = ev.target.closest('[data-i]'); if (a) app.act(a.dataset.i, { ...a.dataset, value: ev.target.value }, ev); });
+  app.root.addEventListener('keydown', ev => { const a = ev.target.closest('[data-k]'); if (a) app.act(a.dataset.k, { ...a.dataset, value: ev.target.value, key: ev.key }, ev); });
+  app.root.addEventListener('focusout', ev => { const a = ev.target.closest('[data-blur]'); if (a) app.act(a.dataset.blur, { ...a.dataset, value: ev.target.value }, ev); });
+  app.render();
+}
+
+// 전술 프리셋 메뉴 (모든 화면 공통 시트)
+export function tacMenuSheet(app) {
+  if (app.ui.sheet !== 'tacMenu') return '';
+  const o = app.state.our;
+  const rows = ['A', 'B', 'C'].map(k => `<div style="display:flex;align-items:center;gap:8px;padding:4px 0">
+    <button class="btn ${o.active === k ? 'pri' : ''}" data-a="tacSel" data-k="${k}" style="flex:1;justify-content:flex-start">${esc(o.tactics[k].name)} · ${esc(o.tactics[k].formation)}</button>
+    ${o.active !== k ? `<button class="btn sm" data-a="tacCopy" data-k="${k}">${o.active} → ${k} 복사</button>` : '<span class="lbl" style="width:86px;text-align:center">사용 중</span>'}</div>`).join('');
+  return `<div class="sheet-bg" data-a="closeSheet"><div class="sheet" data-a="noop" style="max-width:520px;border-radius:14px;margin-bottom:auto;margin-top:50px"><div class="grab"></div><h2>전술 프리셋 <span class="lbl">A 기본 · B 리드 시 · C 추격 시</span></h2>${rows}</div></div>`;
+}

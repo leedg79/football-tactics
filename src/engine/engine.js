@@ -2,6 +2,7 @@
 // 결과는 MatchLog 하나: 프레임(5Hz, Int16, 10cm 단위) + 이벤트 + 선수 명단
 import { makeRng, clamp, sigmoid } from '../core/rng.js';
 import { phasePositions, mismatchPenalty, profAt } from '../tactics/resolve.js';
+import { hungarian } from '../data/formations.js';
 import { ATTR_KEYS } from '../data/attributes.js';
 
 const DT = 0.1, L = 105, W = 68, GH = 3.66, G = 9.81;
@@ -10,11 +11,13 @@ export const FRAME_EVERY = 2;          // 5Hz
 export const FRAME_STRIDE = 48;        // 22선수×(x,y) + 공(x,y,z) + 소유자
 export const ENGINE_VERSION = 1;
 
-export function simulate({ home, away, seed = 1, frames = true, onProgress = null }) {
+// changes: [{ tick, team, tactic?, shouts? }] — 경기 중 전술 변경·사이드라인 지시 (같은 시드로 다시 계산하면 그 전까지는 똑같음)
+export function simulate({ home, away, seed = 1, frames = true, onProgress = null, changes = [] }) {
   const rng = makeRng(seed);
-  const sides = [home, away];
+  const sides = [{ ...home }, { ...away }];
+  const tacticsAtStart = sides.map(sd => JSON.parse(JSON.stringify(sd.tactic)));
   const E = [];                        // 22명
-  const T = [0, 1].map(ti => ({ ti, dir: ti === 0 ? 1 : -1, inst: sides[ti].tactic.team, react: 0, possSince: 0 }));
+  const T = [0, 1].map(ti => ({ ti, dir: ti === 0 ? 1 : -1, inst: sides[ti].tactic.team, baseInst: sides[ti].tactic.team, shout: {}, shoutKeys: [], react: 0, possSince: 0 }));
   const events = [];
   const roster = [];
 
@@ -43,7 +46,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         dist: 0,
       };
       E.push(e);
-      roster.push({ idx: e.idx, team: ti, id: pl.id, name: pl.foreign ? `${pl.firstName[0]}. ${pl.lastName}` : `${pl.lastName}${pl.firstName}`, number: pl.number, pos, role: side.tactic.roles[slot] });
+      roster.push({ idx: e.idx, team: ti, id: pl.id, name: pl.foreign ? `${pl.firstName[0]}. ${pl.lastName}` : `${pl.lastName}${pl.firstName}`, number: pl.number, pos, role: side.tactic.roles[slot], vmax: +e.vmax.toFixed(2) });
     });
   });
   const teamOf = ti => E.filter(e => e.ti === ti);
@@ -262,8 +265,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const pk = e.idx < m.idx ? e.idx * 32 + m.idx : m.idx * 32 + e.idx, rep = (T[ti].pairs && T[ti].pairs[pk]) || 0;
       if (rep >= 1) value *= Math.pow(0.7, rep);
       if (Math.abs(prog) < 8 && d > 24) value *= 0.5;
+      if (X > 72 && PX > 72 && Math.abs(prog) < 5) value *= 0.75;
       else if (Math.abs(prog) < 6 && d > 16) value *= 0.8;
-      if (inst.focus !== 'mixed' && prog > 0) value += ((inst.focus === 'left' && PY < 24) || (inst.focus === 'right' && PY > 44) || (inst.focus === 'center' && PY >= 24 && PY <= 44)) ? 0.006 : 0;
+      if (inst.focus !== 'mixed' && prog > 0) value += ((inst.focus === 'left' && PY < 24) || (inst.focus === 'right' && PY > 44) || (inst.focus === 'wide' && (PY < 22 || PY > 46)) || (inst.focus === 'center' && PY >= 24 && PY <= 44)) ? 0.006 : 0;
       const lossCost = threat(105 - X, Y) * 0.9 + 0.004;
       const riskExp = 2.6 - 0.35 * e.eff.passRisk;
       const u = value * Math.pow(p, riskExp) - (1 - p) * lossCost * (1.35 - 0.13 * e.eff.passRisk);
@@ -278,7 +282,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const dist = Math.hypot(L - X, Y - 34);
       const longW = dist > 18 ? (0.25 + 0.45 * e.n.longShots) * (1 - pressure * 0.5) : 1;
       const u = xg * (0.5 + 0.1 * e.eff.shoot) * longW + (inst.shootPref - 3) * 0.003 - 0.016;
-      const thr = 0.11 - 0.015 * (e.eff.shoot - 3) - (dist > 18 ? 0.065 * e.n.longShots : 0) - Math.min(0.05, 0.005 * (T[ti].chain || 0));
+      const thr = 0.135 - 0.015 * (e.eff.shoot - 3) - (dist > 18 ? 0.065 * e.n.longShots : 0) - Math.min(0.05, 0.005 * (T[ti].chain || 0));
       if (xg >= thr) opts.push({ kind: 'shoot', u: u + noise() });
     }
     // 크로스
@@ -352,13 +356,26 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   }
 
   // ── 목표 위치 ──
+  // 줄 번호 (0 수비, 1 미드, 2 공격) — 기본 위치 기준
+  const lineIdx = e => (e.home.base.x < 30 ? 0 : e.home.base.x < 58 ? 1 : 2);
+  // 상대와의 최소 거리 (로컬 좌표)
+  function spaceAt(ti, X, Y) {
+    let m = 99; for (const o of E) if (o.ti !== ti) { const d = Math.hypot(lx(ti, o.x) - X, ly(ti, o.y) - Y); if (d < m) m = d; } return m;
+  }
+  // A→P 패스 길에서 가장 가까운 상대까지 거리
+  function laneGap(ti, AX, AY, PX, PY) {
+    const vx = PX - AX, vy = PY - AY, L2 = vx * vx + vy * vy || 1; let m = 99;
+    for (const o of E) { if (o.ti === ti) continue; const OX = lx(ti, o.x), OY = ly(ti, o.y); const t = clamp(((OX - AX) * vx + (OY - AY) * vy) / L2, 0.05, 0.95); const d = Math.hypot(OX - AX - vx * t, OY - AY - vy * t); if (d < m) m = d; }
+    return m;
+  }
+
+  const BXof = ti => lx(ti, B.owner >= 0 ? E[B.owner].x : B.x);
   function updateTargets() {
     const pt = possTeam();
     const bxw = B.owner >= 0 ? E[B.owner].x : B.x, byw = B.owner >= 0 ? E[B.owner].y : B.y;
     // 공 경합: 팀별로 가장 빨리 닿을 선수
     const chase = [null, null];
     if (B.owner < 0 && !B.dead && !B.shot) {
-      // 공이 멈출 위치 예측
       const s = Math.hypot(B.vx, B.vy);
       const stop = B.z > 0.5 ? Math.min(s * (B.vz / G * 2 + 0.3), 40) : s * s / (2 * 2.6);
       const px = clamp(B.x + (s ? B.vx / s : 0) * stop * 0.7, 0, L), py = clamp(B.y + (s ? B.vy / s : 0) * stop * 0.7, 0, W);
@@ -373,106 +390,179 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       }
     }
     for (const ti of [0, 1]) {
-      const inst = T[ti].inst;
+      const inst = T[ti].inst, sh = T[ti].shout || {};
       const BX = lx(ti, bxw), BY = ly(ti, byw);
       const opp = 1 - ti;
-      // 공 진행 예측 (1.2초 뒤) — 수비 라인 높이 계산용
       const mover = B.owner >= 0 ? E[B.owner] : B;
       const BXp = clamp(BX + (T[ti].dir > 0 ? mover.vx : -mover.vx) * 2.0, 0, 105);
       const team = teamOf(ti);
-      // 수비 시 압박할 선수
+      const lineAdj = inst.line;
+      // ── 압박할 선수 ──
       let pressers = [];
       if (pt === opp && B.owner >= 0 && !B.inHands && !B.dead) {
-        const zone = inst.pressLine === 'high' ? 105 : inst.pressLine === 'mid' ? 68 : 45;
+        const pl = inst.pressLine;
+        const zone = pl === 'high' ? 105 : pl === 'mid' ? 68 : 45;
         const counter = inst.onLoss === 'counterpress' && tick - T[ti].possSince < 50;
         if (BX < zone || counter) {
-          // 공보다 골 쪽에 있는 선수를 우선 (뒤에서 쫓는 선수는 압박 효과가 작음)
           const gsx = wx(ti, Math.max(0, BX - 2));
           const cand = team.filter(e => !e.isGk && (counter || lx(ti, e.x) < BX + 3)).map(e => ({ e, d: Math.hypot(e.x - gsx, e.y - byw) })).sort((a, b) => a.d - b.d);
-          const r = 9 + inst.pressIntensity * 3 + (counter ? 8 : 0);
+          const inten = inst.pressIntensity;
+          const r = 9 + inten * 3 + (counter ? 8 : 0);
           if (cand[0] && cand[0].d < r + cand[0].e.eff.press * 2) pressers.push(cand[0].e);
-          if (cand[1] && ((inst.pressIntensity >= 4 || counter) && cand[1].e.eff.press >= 3 || BX < 32) && cand[1].d < r) pressers.push(cand[1].e);
+          if (cand[1] && ((inten >= 4 || counter) && cand[1].e.eff.press >= 3 || BX < 32) && cand[1].d < r) pressers.push(cand[1].e);
           if (cand[2] && BX < 24 && cand[2].d < 12) pressers.push(cand[2].e);
         }
       }
       const offLine = secondLast(opp, ti);
+      // 국면 전환
       for (const e of team) {
         if (e.idx === B.owner) continue;
-        // 개인 반응 지연
         const want = pt === ti ? 'att' : 'def';
-        // 국면 전환: 점유 확정(공 잃은 쪽은 즉시) + 개인 반응 지연
         const confirm = want === 'def' ? 3 : 10;
         if (e.phase !== want && tick - T[ti].possSince >= confirm + Math.round(3 * (1.5 - e.n.anticipation) * 2)) e.phase = want;
-        let X, Y;
-        const h = e.home;
         e.rush = false;
+      }
+      // ── 기준점(앵커) ──
+      const anchor = new Map();
+      for (const e of team) {
+        const h = e.home; let X, Y;
+        if (e.isGk) continue;
+        if (e.phase === 'att') {
+          const shift = clamp((BX - 52) * 0.55, -22, 22);
+          X = h.att.x + shift + (sh.attack || 0) * 3; Y = h.att.y + (BY - 34) * 0.22;
+          if (e.eff.drop >= 4 && BX < 65) { X -= (e.eff.drop - 3) * 4; Y += (BY - Y) * 0.15; }
+          if (e.eff.overlap === 'over' && BX > 50 && Math.abs(BY - h.att.y) < 20) X += 4;
+        } else {
+          const baseLine = 30 + (lineAdj - 3) * 5;
+          const bxl = Math.min(BX, BXp);
+          const backLine = clamp(baseLine - 2 + (bxl - 50) * 0.45, Math.min(10, bxl - 3), Math.max(bxl - 6, 7));
+          const pl = inst.pressLine;
+          X = backLine + (h.def.x - T[ti].minDef) * 0.62 + (h.base.x > 60 ? (pl === 'high' ? 8 : pl === 'low' ? -7 : 0) : 0);
+          Y = 34 + (h.def.y - 34) * 0.9 + (BY - 34) * 0.5;
+          Y = 34 + (Y - 34) * (inst.funnel === 'center' ? 1.05 : 0.95);
+          X = Math.min(X, BX + (h.base.x > 60 ? 6 : 1));
+        }
+        anchor.set(e, { X: clamp(X, 6, 100), Y: clamp(Y, 3, 65) });
+      }
+      const target = new Map();
+      if (pt !== ti) {
+        // ── 수비: 빈자리 메우기 재배정 ──
+        const field = team.filter(e => !e.isGk && e.idx !== B.owner);
+        const free = field.filter(e => !pressers.includes(e));
+        const slots = field.map(e => {
+          const a = anchor.get(e);
+          const imp = 100 - Math.hypot(a.X - BX, a.Y - BY) * 0.8 - Math.max(0, a.X - BX) * 0.6 - (a.X < 30 ? -12 : 0);
+          return { owner: e, X: a.X, Y: a.Y, imp, line: lineIdx(e) };
+        }).sort((a, b) => b.imp - a.imp).slice(0, free.length);
+        if (free.length) {
+          const cost = free.map(p => slots.map(sl => Math.hypot(lx(ti, p.x) - sl.X, ly(ti, p.y) - sl.Y) * 0.9 + Math.abs(lineIdx(p) - sl.line) * 9 + (sl.owner === p ? -5 : 0) + (p.eff.defend <= 2 && sl.line < lineIdx(p) ? 10 : 0)));
+          const asg = hungarian(cost);
+          free.forEach((p, k) => { const sl = slots[asg[k]]; target.set(p, { X: sl.X, Y: sl.Y, cover: sl.owner !== p }); });
+        }
+        // 마크: 한 상대에 한 명만
+        const marked = new Set();
+        const order = [...target.keys()].sort((a, b) => target.get(a).X - target.get(b).X);
+        for (const e of order) {
+          const t = target.get(e);
+          const boxD = BX < 32 && lineIdx(e) === 0;
+          const man = inst.marking === 'man';
+          let mk = null, md = man || boxD ? 12 : 7;
+          for (const o of teamOf(opp)) {
+            if (o.isGk || marked.has(o) || o.idx === B.owner) continue;
+            const d = Math.hypot(lx(ti, o.x) - t.X, ly(ti, o.y) - t.Y); if (d < md) { md = d; mk = o; }
+          }
+          if (mk) {
+            marked.add(mk);
+            const k = (boxD ? 0.85 : man ? 0.75 : inst.marking === 'mixed' ? 0.6 : 0.45) * (0.6 + 0.4 * e.n.marking);
+            const MX = lx(ti, mk.x) - 1.5, MY = ly(ti, mk.y) + (34 - ly(ti, mk.y)) * 0.08;
+            t.X += (MX - t.X) * k; t.Y += (MY - t.Y) * k;
+          }
+        }
+      } else {
+        // ── 공격: 빈 공간·패스 길·위협·지원 거리 ──
+        const carrier = B.owner >= 0 && E[B.owner].ti === ti ? E[B.owner] : null;
+        const CX = carrier ? lx(ti, carrier.x) : BX, CY = carrier ? ly(ti, carrier.y) : BY;
+        const chosen = [];
+        const field = team.filter(e => !e.isGk && e.idx !== B.owner).sort((a, b) => Math.hypot(lx(ti, a.x) - CX, ly(ti, a.y) - CY) - Math.hypot(lx(ti, b.x) - CX, ly(ti, b.y) - CY));
+        for (const e of field) {
+          const a = anchor.get(e);
+          const prev = e.spot;
+          // 0.6~0.9초마다 다시 고름 (선수마다 엇갈리게)
+          const due = !prev || (tick + e.idx * 2) % 8 === 0 || Math.hypot(prev.X - a.X, prev.Y - a.Y) > 12 + e.eff.freedom * 3;
+          let best = prev;
+          if (due) {
+            const R = 4 + e.eff.freedom * 2.6 + (sh.attack > 0 ? 2 : 0);
+            const cands = [{ X: a.X, Y: a.Y }];
+            for (let k = 0; k < 8; k++) { const th = k * Math.PI / 4; cands.push({ X: a.X + Math.cos(th) * R * 0.55, Y: a.Y + Math.sin(th) * R * 0.55 }, { X: a.X + Math.cos(th) * R, Y: a.Y + Math.sin(th) * R }); }
+            if (carrier) { const dx = a.X - CX, dy = a.Y - CY, dd = Math.hypot(dx, dy) || 1; cands.push({ X: CX + dx / dd * 13, Y: CY + dy / dd * 13 }); }
+            if (prev) cands.push({ X: prev.X, Y: prev.Y, keep: true });
+            let bs = -1e9;
+            for (const c of cands) {
+              c.X = clamp(c.X, 4, 102); c.Y = clamp(c.Y, 2, 66);
+              if (e.runUntil <= tick && c.X > Math.max(offLine - 0.5, CX)) c.X = Math.max(offLine - 0.5, CX);
+              const sp = Math.min(spaceAt(ti, c.X, c.Y), 10) / 10;
+              const lane = carrier ? clamp((laneGap(ti, CX, CY, c.X, c.Y) - 1) / 5, 0, 1) : 0.5;
+              const db = Math.hypot(c.X - CX, c.Y - CY);
+              const supp = (e.eff.drop >= 3 || lineIdx(e) === 1) ? clamp(1 - Math.abs(db - 14) / 14, 0, 1) : clamp(1 - Math.abs(db - 22) / 22, 0, 1) * 0.5;
+              let crowd = 0; for (const q of chosen) if (Math.hypot(q.X - c.X, q.Y - c.Y) < 8) crowd += 1;
+              const da = Math.hypot(c.X - a.X, c.Y - a.Y);
+              const pull = -Math.pow(da / R, 2) * (0.75 - e.eff.freedom * 0.1);
+              const wide = (e.eff.width <= 2 && Math.abs(a.Y - 34) > 14) ? (Math.abs(c.Y - 34) / 34) * 0.25 * (3 - e.eff.width) : 0;
+              const thr = threat(c.X, c.Y) * 3 * (0.55 + 0.15 * e.eff.attack + (sh.attack || 0) * 0.1);
+              const sc = 0.9 * sp + 0.8 * lane + thr + 0.45 * supp + pull - 0.35 * crowd + wide + (c.keep ? 0.12 : 0) + rng.next() * 0.03;
+              if (sc > bs) { bs = sc; best = { X: c.X, Y: c.Y }; }
+            }
+            e.spot = best;
+          }
+          chosen.push(best);
+          let X = best.X, Y = best.Y;
+          // 침투
+          if (e.runUntil > tick) X = offLine + 6;
+          else if (carrier && CX > 35 && e.eff.runs >= 3 && rng.chance(0.0018 * (e.eff.runs - 2) * (0.6 + e.n.offTheBall) * (inst.runsBehind ? 1.4 : 1))) e.runUntil = tick + 25;
+          if (e.runUntil <= tick) X = Math.min(X, Math.max(offLine - 0.5, CX));
+          target.set(e, { X: clamp(X, 6, 102), Y });
+        }
+      }
+      // ── 최종 목표 ──
+      for (const e of team) {
+        if (e.idx === B.owner) continue;
+        let X, Y;
         if (e.isGk) {
-          if (e.phase === 'att') { X = Math.max(h.att.x + Math.max(0, BX - 50) * 0.12 * (e.eff.attack / 3), 4); Y = 34; }
+          if (e.phase === 'att') { X = Math.max(e.home.att.x + Math.max(0, BX - 50) * 0.12 * (e.eff.attack / 3), 4); Y = 34; }
           else {
             const dx = BX, dy = BY - 34, dd = Math.hypot(dx, dy) || 1;
             const out = clamp(1.5 + dd * 0.06 + (BX > 50 ? (e.eff.attack - 1) * 2.5 : 0), 1.2, BX > 50 ? 16 : 6);
             X = Math.max(0.5, dx / dd * out); Y = 34 + dy / dd * out;
-            // 박스 안 단독 돌파면 뛰쳐나옴
             if (B.owner >= 0 && E[B.owner].ti !== ti && BX < 18 && Math.abs(BY - 34) < 16) {
-              const near = teamOf(ti).some(o => !o.isGk && Math.hypot(lx(ti, o.x) - BX, ly(ti, o.y) - BY) < 3 && lx(ti, o.x) < BX);
+              const near = team.some(o => !o.isGk && Math.hypot(lx(ti, o.x) - BX, ly(ti, o.y) - BY) < 3 && lx(ti, o.x) < BX);
               if (!near) { const k = 0.35 + 0.5 * e.n.rushingOut; X = X + (BX - X) * k; Y = Y + (BY - Y) * k; e.rush = true; }
             }
           }
-        } else if (e.phase === 'att') {
-          const shift = clamp((BX - 52) * 0.55, -22, 22);
-          X = h.att.x + shift; Y = h.att.y + (BY - 34) * 0.2;
-          if (e.eff.drop >= 4 && BX < 65) { X -= (e.eff.drop - 3) * 4; Y += (BY - Y) * 0.15; }
-          // 침투
-          if (e.runUntil > tick) X = offLine + 6;
-          else if (B.owner >= 0 && E[B.owner].ti === ti && BX > 35 && e.eff.runs >= 3 && rng.chance(0.0018 * (e.eff.runs - 2) * (0.6 + e.n.offTheBall))) e.runUntil = tick + 25;
-          // 오프사이드 라인 지키기
-          if (e.runUntil <= tick) X = Math.min(X, Math.max(offLine - 0.5, BX));
-          // 오버랩
-          if (e.eff.overlap === 'over' && BX > 50 && Math.abs(BY - h.att.y) < 20) X += 4;
-          X = clamp(X, 6, 102);
         } else {
-          // 뒷선 높이: 공 위치를 따라가되 박스 앞을 지킨다
-          const baseLine = 30 + (inst.line - 3) * 5;
-          const bxl = Math.min(BX, BXp);
-          const backLine = clamp(baseLine - 2 + (bxl - 50) * 0.45, Math.min(10, bxl - 3), Math.max(bxl - 6, 7));
-          X = backLine + (h.def.x - T[ti].minDef) * 0.62 + (h.base.x > 60 ? (inst.pressLine === 'high' ? 8 : inst.pressLine === 'low' ? -7 : 0) : 0);
-          Y = 34 + (h.def.y - 34) * 0.9 + (BY - 34) * 0.5;
-          Y = 34 + (Y - 34) * (inst.funnel === 'center' ? 1.05 : 0.95);
-          // 공보다 뒤에
-          X = Math.min(X, BX + (h.base.x > 60 ? 6 : 1));
-          X = clamp(X, 6, 95);
-          // 마크
-          if (!pressers.includes(e)) {
-            const boxD = BX < 32 && h.base.x < 50;      // 위험 지역에서는 바짝 마크
-            let mk = null, md = inst.marking === 'man' || boxD ? 12 : 7;
-            for (const o of teamOf(opp)) { if (o.isGk) continue; const d = Math.hypot(lx(ti, o.x) - X, ly(ti, o.y) - Y); if (d < md) { md = d; mk = o; } }
-            if (mk) {
-              const k = boxD ? 0.85 : inst.marking === 'man' ? 0.75 : inst.marking === 'mixed' ? 0.6 : 0.45;
-              const MX = lx(ti, mk.x) - 1.5, MY = ly(ti, mk.y) + (34 - ly(ti, mk.y)) * 0.08;
-              X += (MX - X) * k * (0.6 + 0.4 * e.n.marking); Y += (MY - Y) * k * (0.6 + 0.4 * e.n.marking);
-            }
-          }
+          const t = target.get(e) || anchor.get(e) || { X: e.home.base.x, Y: e.home.base.y };
+          X = t.X; Y = t.Y; e.cover = !!t.cover;
         }
         let tx = wx(ti, X), ty = wy(ti, Y);
         if (pressers.includes(e)) {
-          // 첫 번째는 공으로, 두 번째는 공과 골문 사이를 막음
           const gx = wx(ti, 0), gy = 34, ddx = gx - bxw, ddy = gy - byw, dd = Math.hypot(ddx, ddy) || 1;
           const k = pressers[0] === e ? 0.9 : pressers[1] === e ? Math.min(4, dd * 0.3) : 1.5;
           tx = bxw + ddx / dd * k; ty = byw + ddy / dd * k;
         }
         if (chase[ti] && chase[ti].e === e) { tx = chase[ti].x; ty = chase[ti].y; }
         if (B.pass && B.pass.to === e.idx && B.owner < 0) {
-          // 공 경로 위 가장 가까운 지점으로
           const s = Math.hypot(B.vx, B.vy);
           if (s > 1) { const ux = B.vx / s, uy = B.vy / s; const t = Math.max(1, (e.x - B.x) * ux + (e.y - B.y) * uy); tx = B.x + ux * t; ty = B.y + uy * t; }
           else { tx = B.x; ty = B.y; }
         }
-        e.tx = clamp(tx, -1, L + 1); e.ty = clamp(ty, -1, W + 1);
-        // 수비 복귀: 목표가 자기 골 쪽으로 4m 이상이면 전력 복귀
-        const recover = e.phase === 'def' && lx(ti, e.tx) < lx(ti, e.x) - 4 && (h.base.x < 58 || e.eff.defend >= 4);
-        // 역습: 공격 전환 직후 앞으로 달리는 선수
-        const breakRun = e.phase === 'att' && tick - T[ti].possSince < 60 && lx(ti, e.tx) > lx(ti, e.x) + 6 && e.eff.attack >= 3;
-        e.urgent = pressers.includes(e) || (chase[ti] && chase[ti].e === e) || (B.pass && B.pass.to === e.idx) || e.runUntil > tick || recover || breakRun || e.rush;
+        tx = clamp(tx, -1, L + 1); ty = clamp(ty, -1, W + 1);
+        const hot = pressers.includes(e) || (chase[ti] && chase[ti].e === e) || (B.pass && B.pass.to === e.idx) || e.runUntil > tick || e.rush;
+        // 목표 변화 완화 (급하지 않을 때)
+        if (hot || e.tx == null) { e.tx = tx; e.ty = ty; }
+        else { e.tx += (tx - e.tx) * 0.45; e.ty += (ty - e.ty) * 0.45; }
+        const recover = e.phase === 'def' && lx(ti, e.tx) < lx(ti, e.x) - 6 && (e.home.base.x < 58 || e.eff.defend >= 4 || e.cover);
+        const breakRun = e.phase === 'att' && tick - T[ti].possSince < 40 && lx(ti, e.tx) > lx(ti, e.x) + 8 && e.eff.attack >= 4;
+        e.urgent = hot || recover || breakRun;
+        e.press = pressers.includes(e);
       }
     }
   }
@@ -488,7 +578,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     }
     const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy);
     let vmax = e.vmax * fatigue(e) * (e.idx === B.owner ? 0.6 + 0.12 * e.n.dribbling : 1);
-    const jog = urgent ? 1 : d > 15 ? 0.5 : d > 5 ? 0.3 : 0.15;
+    const jog = urgent ? 1 : clamp(0.1 + d / 42, 0.1, 0.45);
     vmax *= jog;
     // 드리블 차단: 앞을 막은 수비가 있으면 느려짐
     if (e.idx === B.owner && d > 0.3) {
@@ -820,6 +910,36 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     }
   }
 
+  // ── 경기 중 변경 ──
+  const pending = [...changes].sort((a, b) => a.tick - b.tick);
+  function applyTactic(ti, tactic) {
+    const side = sides[ti];
+    const byId = Object.fromEntries(side.team.players.map(p => [p.id, p]));
+    const onField = new Set(teamOf(ti).map(e => e.id));
+    const lineup = tactic.lineup.filter(id => onField.has(id));
+    if (lineup.length !== 11) return;          // 교체는 아직 지원하지 않음
+    const players = lineup.map(id => byId[id]);
+    const pp = phasePositions(tactic, players);
+    lineup.forEach((id, slot) => {
+      const e = E.find(q => q.id === id);
+      e.slot = slot; e.pos = pp.slots[slot].pos; e.eff = pp.eff[slot]; e.home = pp.pos[slot]; e.spot = null;
+      roster[e.idx].pos = e.pos; roster[e.idx].role = tactic.roles[slot];
+    });
+    side.tactic = tactic;
+    T[ti].baseInst = tactic.team; T[ti].inst = applyShouts(tactic.team, T[ti].shoutKeys);
+    T[ti].minDef = Math.min(...teamOf(ti).filter(e => !e.isGk).map(e => e.home.def.x));
+  }
+  function applyShoutList(ti, keys) {
+    T[ti].shoutKeys = keys; T[ti].inst = applyShouts(T[ti].baseInst, keys); T[ti].shout = shoutMods(keys);
+  }
+  function processChanges() {
+    while (pending.length && pending[0].tick <= tick) {
+      const c = pending.shift();
+      if (c.tactic) { applyTactic(c.team, c.tactic); ev('tactic', { team: c.team, formation: c.tactic.formation, name: c.tactic.name }); }
+      if (c.shouts) { applyShoutList(c.team, c.shouts); ev('shout', { team: c.team, keys: c.shouts }); }
+    }
+  }
+
   // ── 진행 ──
   kickoff(0);
   ev('half', { n: 1 });
@@ -837,6 +957,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         kickoff(1);
       } else break;
     }
+    if (pending.length) processChanges();
     if (B.dead) deadBall();
     if (tick % 3 === 0 || B.dead) updateTargets();
     if (B.dead) {
@@ -877,7 +998,40 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     events,
     distance: E.map(e => Math.round(e.dist)),
     stamina: E.map(e => Math.round(e.stam)),
-    tacticsSnapshot: sides.map(s => JSON.parse(JSON.stringify(s.tactic))),
+    tacticsSnapshot: tacticsAtStart,
+    changes: changes.map(c => ({ tick: c.tick, team: c.team, formation: c.tactic?.formation, shouts: c.shouts })),
     attrsSnapshot: sides.map(s => Object.fromEntries(s.tactic.lineup.map(id => [id, { ...s.team.players.find(p => p.id === id).attrs }]))),
   };
+}
+
+
+// ── 사이드라인 지시 ──
+export const SHOUTS = {
+  attack: { label: '더 공격적으로', inst: { shootPref: +1, directness: +0.5, line: +0.5 }, mod: { attack: 1 } },
+  defend: { label: '수비 집중', inst: { line: -1, pressIntensity: -1, directness: +0.5 }, mod: { attack: -1 } },
+  keep: { label: '패스 돌려', inst: { tempo: -2, directness: -1.5, shootPref: -1 }, mod: {} },
+  fast: { label: '빠르게 전개', inst: { tempo: +2, directness: +1.5 }, mod: {} },
+  press: { label: '압박 강화', inst: { pressIntensity: +1.5, pressLine: 'high' }, mod: {} },
+  lineUp: { label: '라인 올려', inst: { line: +1 }, mod: {} },
+  lineDown: { label: '라인 내려', inst: { line: -1 }, mod: {} },
+  wide: { label: '측면 공략', inst: { attWidth: +1.5, focus: 'wide' }, mod: {} },
+  center: { label: '중앙 공략', inst: { attWidth: -1, focus: 'center' }, mod: {} },
+  calm: { label: '침착하게', inst: { shootPref: -0.5, directness: -0.5, tackling: 'careful' }, mod: {} },
+};
+export const SHOUT_CONFLICT = [['attack', 'defend'], ['keep', 'fast'], ['lineUp', 'lineDown'], ['wide', 'center']];
+export function applyShouts(base, keys = []) {
+  const t = { ...base };
+  for (const k of keys) {
+    const sh = SHOUTS[k]; if (!sh) continue;
+    for (const f in sh.inst) {
+      const v = sh.inst[f];
+      if (typeof v === 'number') t[f] = clamp((+t[f] || 3) + v, 1, 5); else t[f] = v;
+    }
+  }
+  return t;
+}
+function shoutMods(keys = []) {
+  const m = {};
+  for (const k of keys) { const md = SHOUTS[k]?.mod || {}; for (const f in md) m[f] = typeof md[f] === 'number' ? (m[f] || 0) + md[f] : md[f]; }
+  return m;
 }

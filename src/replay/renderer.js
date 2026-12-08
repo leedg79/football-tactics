@@ -68,12 +68,14 @@ export function createReplay(canvas, log, opts = {}) {
     const { w, h, dpr } = size();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const pad = 10 * dpr;
-    const { X, Y, sx } = drawPitch(ctx, w, h, pad);
+    const { X, Y, sx, sy } = drawPitch(ctx, w, h, pad);
+    if (api.overlay) api.overlay(ctx, Math.round(frame), { X, Y, sx, sy, dpr });
     const f0 = Math.floor(frame), f1 = Math.min(log.nFrames - 1, f0 + 1), t = frame - f0;
     const F = log.frames, S = log.frameStride, o0 = f0 * S, o1 = f1 * S;
-    const R = Math.max(7 * dpr, 1.65 * sx);
-    // 선수
-    for (let i = 0; i < 22; i++) {
+    const R = Math.max(10 * dpr, 2.5 * sx);
+    // 선수 — 공 가진 선수는 맨 위에 그림
+    const order = [...Array(22).keys()]; const own = F[o0 + 47]; if (own >= 0) { order.splice(order.indexOf(own), 1); order.push(own); }
+    for (const i of order) {
       const x = lerp(F[o0 + i * 2], F[o1 + i * 2], t) / 10, y = lerp(F[o0 + i * 2 + 1], F[o1 + i * 2 + 1], t) / 10;
       const r = roster[i], k = kits[r.team], gk = r.pos === 'GK';
       ctx.beginPath(); ctx.arc(X(x), Y(y) + R * 0.25, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
@@ -83,14 +85,21 @@ export function createReplay(canvas, log, opts = {}) {
       ctx.beginPath(); ctx.arc(X(x), Y(y), R, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
       ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = F[o0 + 47] === i ? '#ffd54a' : (r.team === 0 ? '#7b57f5' : '#2a0a0a'); ctx.stroke();
       if (F[o0 + 47] === i) { ctx.beginPath(); ctx.arc(X(x), Y(y), R + 3 * dpr, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,213,74,0.6)'; ctx.lineWidth = 2 * dpr; ctx.stroke(); }
-      ctx.fillStyle = gk ? '#1b1533' : k.text; ctx.font = `700 ${Math.round(R * 1.05)}px "Barlow Condensed", "Noto Sans KR", sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(r.number), X(x), Y(y) + 0.5 * dpr);
+      // 등번호: 굵게 + 대비 테두리
+      const txt = gk ? '#1b1533' : k.text;
+      const light = /^#(f|e|d|c)/i.test(txt);
+      ctx.font = `700 ${Math.round(R * 1.15)}px "Barlow Condensed", "Arial Narrow", "Noto Sans KR", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, R * 0.22); ctx.strokeStyle = light ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.85)';
+      ctx.strokeText(String(r.number), X(x), Y(y) + 0.6 * dpr);
+      ctx.fillStyle = txt; ctx.fillText(String(r.number), X(x), Y(y) + 0.6 * dpr);
     }
     // 공
     const bx = lerp(F[o0 + 44], F[o1 + 44], t) / 10, by = lerp(F[o0 + 45], F[o1 + 45], t) / 10, bz = lerp(F[o0 + 46], F[o1 + 46], t) / 10;
-    const br = Math.max(3 * dpr, 0.55 * sx) * (1 + bz * 0.08);
+    const br = Math.max(5.5 * dpr, 1.05 * sx) * (1 + bz * 0.06);
     ctx.beginPath(); ctx.ellipse(X(bx) + bz * 1.2 * dpr, Y(by) + bz * 1.6 * dpr, br, br * 0.6, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(X(bx), Y(by) - bz * 1.2 * dpr, br, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1 * dpr; ctx.strokeStyle = '#1b1533'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(X(bx), Y(by) - bz * 1.2 * dpr, br, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.strokeStyle = '#1b1533'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(X(bx), Y(by) - bz * 1.2 * dpr, br * 0.38, 0, Math.PI * 2); ctx.fillStyle = '#1b1533'; ctx.fill();
     // 이벤트 문구
     const evs = evByFrame.get(f0);
     if (evs) for (const e of evs) {
@@ -127,6 +136,7 @@ export function createReplay(canvas, log, opts = {}) {
     setSpeed(s) { speed = s; },
     get frame() { return frame; }, get playing() { return playing; }, get speed() { return speed; },
     draw,
+    overlay: opts.overlay || null,
     destroy() { playing = false; cancelAnimationFrame(raf); },
   };
   draw();

@@ -2,9 +2,9 @@
 import { simulate } from './engine.js';
 
 self.onmessage = (ev) => {
-  const { id, home, away, seed, frames } = ev.data;
+  const { id, home, away, seed, frames, changes } = ev.data;
   try {
-    const log = simulate({ home, away, seed, frames, onProgress: p => self.postMessage({ id, progress: p }) });
+    const log = simulate({ home, away, seed, frames, changes, onProgress: p => self.postMessage({ id, progress: p }) });
     const transfer = log.frames ? [log.frames.buffer] : [];
     self.postMessage({ id, log }, transfer);
   } catch (err) {

@@ -71,12 +71,18 @@ export function topbar(app, title, sub = '', right = '') {
 }
 
 // ── 시작 ──
+// 화면 맞춤: 실제로 보이는 영역(visualViewport) 기준으로 왼쪽 위에서 확대 → 터치 좌표 어긋남 방지
 function scaleStage() {
   const st = document.getElementById('stage');
-  const k = Math.min(window.innerWidth / 844, window.innerHeight / 390);
-  st.style.transform = `scale(${k})`;
+  const vv = window.visualViewport;
+  const w = vv ? vv.width : window.innerWidth, h = vv ? vv.height : window.innerHeight;
+  const k = Math.min(w / 844, h / 390);
+  st.style.transform = `translate(${Math.round((w - 844 * k) / 2)}px, ${Math.round((h - 390 * k) / 2)}px) scale(${k})`;
   app.scale = k;
+  window.scrollTo(0, 0);
 }
+let rsT = 0;
+function onResize() { scaleStage(); clearTimeout(rsT); rsT = setTimeout(() => { scaleStage(); app.render(); }, 300); }
 
 export function boot() {
   app.root = document.getElementById('stage');
@@ -84,7 +90,9 @@ export function boot() {
   if (!app.state || app.state.v !== 1) { app.state = newState(); app.save(); }
   if (!app.state.opp?.tactic) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
   scaleStage();
-  window.addEventListener('resize', () => { scaleStage(); app.render(); });
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
   app.root.addEventListener('click', ev => {
     const a = ev.target.closest('[data-a]');
     if (!a || a.disabled) return;

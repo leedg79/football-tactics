@@ -6,6 +6,9 @@ import { createReplay, clockAt } from '../../replay/renderer.js';
 import { teamStats, playerStats } from '../../analysis/stats.js';
 import { matchesDB } from '../../save/store.js';
 import { TEAM_LINES, TEAM_STYLES } from '../../data/generator.js';
+import { SHOUTS, SHOUT_CONFLICT } from '../../engine/engine.js';
+import { FORMATIONS, ATTACK_SHAPES, DEFEND_SHAPES } from '../../data/formations.js';
+import { changeFormation } from '../../tactics/resolve.js';
 
 let replay = null;
 const SPEEDS = [4, 8, 16, 32, 64];
@@ -13,10 +16,10 @@ const SPEEDS = [4, 8, 16, 32, 64];
 export function leave(app) { if (replay) { if (app) app.ui.liveFrame = replay.frame; replay.destroy(); replay = null; } }
 
 export function fmtClock(log, frame) {
-  const sec = clockAt(log, frame), m = Math.floor(sec / 60);
+  const sec = clockAt(log, frame), m = Math.floor(sec / 60) + 1;     // 0:00~0:59 = 1분
   const h2 = frame * log.frameEvery >= (log.halves[1]?.start ?? Infinity);
-  if (!h2 && m >= 45) return `45+${m - 44}'`;
-  if (h2 && m >= 90) return `90+${m - 89}'`;
+  if (!h2 && m > 45) return `45+${m - 45}'`;
+  if (h2 && m > 90) return `90+${m - 90}'`;
   return `${m}'`;
 }
 
@@ -67,8 +70,9 @@ export function render(app) {
     <div class="card scroll ev-list" id="feed" style="flex:1;min-height:0;padding:4px"></div>
     <div class="seg">${speedSeg}</div>
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
-    <button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report">경기 리포트${I.chevR}</button></div>`;
-  return topbar(app, '경기', `${esc(log.teams[0].formation)} vs ${esc(log.teams[1].formation)}`) + `<div class="content"><div style="flex:1;min-width:0;display:flex"><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></div>${right}</div>` + tacMenuSheet(app);
+    <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>전술·지시</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
+    ${app.live && app.live.shouts.length ? `<span class="lbl ell yel">지시: ${app.live.shouts.map(k => SHOUTS[k].label).join(' · ')}</span>` : ''}</div>`;
+  return topbar(app, '경기', `${esc(app.live?.tactic.formation || log.teams[0].formation)} vs ${esc(log.teams[1].formation)}`) + `<div class="content"><div style="flex:1;min-width:0;display:flex"><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></div>${right}</div>` + livePanel(app) + tacMenuSheet(app);
 }
 
 export function after(app, root) {
@@ -93,15 +97,46 @@ export function after(app, root) {
   if (wasPlaying && app.ui.matchPhase === 'live') replay.play();
 }
 
-async function storeResult(app, log) {
-  const id = 'm' + Date.now().toString(36);
+
+// ── 경기 중 전술·사이드라인 지시 ──
+const LIVE_TEAM = [
+  ['line', '수비 라인', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]],
+  ['pressLine', '압박 라인', [['low', '로우'], ['mid', '미드'], ['high', '하이']]],
+  ['pressIntensity', '압박 강도', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]],
+  ['tempo', '템포', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]],
+  ['directness', '직선성', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]],
+  ['attWidth', '공격 폭', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]],
+];
+function livePanel(app) {
+  if (!app.ui.livePanel || !app.live) return '';
+  const t = app.live.tactic, o = app.state.our, log = app.matchLog;
+  const presets = ['A', 'B', 'C'].map(k => `<button class="btn sm" data-a="livePreset" data-k="${k}" style="flex:1">${esc(o.tactics[k].name)}</button>`).join('');
+  const sel = (key, opts, cur, label) => `<label class="lbl" style="display:flex;flex-direction:column;gap:2px">${label}<select class="inl" style="height:24px;font-size:11px" data-c="liveSel" data-k2="${key}">${opts.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v === 'auto' ? '자동' : v)}</option>`).join('')}</select></label>`;
+  const left = `<div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+    <span class="lbl">프리셋 불러오기 (지금 뛰는 11명 유지)</span><div style="display:flex;gap:4px">${presets}</div>
+    ${sel('formation', FORMATIONS.map(f => f.name), t.formation, '포메이션')}
+    ${sel('attackShape', ['auto', ...Object.keys(ATTACK_SHAPES)], t.attackShape, '공격 시')}
+    ${sel('defendShape', ['auto', ...Object.keys(DEFEND_SHAPES)], t.defendShape, '수비 시')}</div>`;
+  const mid = `<div style="display:flex;flex-direction:column;gap:3px;min-width:0">${LIVE_TEAM.map(([k, l, opts]) => `<div style="display:flex;align-items:center;gap:6px"><span class="lbl" style="width:54px;flex:none">${l}</span><div class="seg" style="flex:1">${opts.map(([v, tl]) => `<button class="${String(t.team[k]) === String(v) ? 'on' : ''}" data-a="liveTeam" data-k2="${k}" data-v="${v}">${tl}</button>`).join('')}</div></div>`).join('')}</div>`;
+  const shouts = Object.entries(SHOUTS).map(([k, v]) => `<button class="btn sm ${app.live.shouts.includes(k) ? 'pri' : ''}" data-a="shout" data-k="${k}">${v.label}</button>`).join('');
+  const right = `<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="lbl">사이드라인 지시 · 여러 개 가능</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px">${shouts}</div></div>`;
+  const clock = fmtClock(log, replay ? replay.frame : (app.ui.liveFrame || 0));
+  return `<div class="sheet-bg" data-a="closeLive"><div class="sheet" data-a="noop"><div class="grab"></div>
+    <h2>${clock} 전술 변경·지시 <span class="lbl">적용하면 이 시점부터 다시 계산함 · 지금까지의 경기는 그대로</span><span style="flex:1"></span><button class="btn sm" data-a="closeLive">취소</button><button class="btn sm gold" data-a="applyLive">적용</button></h2>
+    <div style="display:grid;grid-template-columns:180px minmax(0,1fr) 210px;gap:12px">${left}${mid}${right}</div></div></div>`;
+}
+
+async function storeResult(app, log, reuseId = null) {
+  const id = reuseId || 'm' + Date.now().toString(36);
   const ts = teamStats(log), ps = playerStats(log);
   const ratings = {};
   for (const p of ps) if (p.team === 0) ratings[p.id] = { rating: p.rating, goals: p.goals, assists: p.assists };
   const summary = { id, at: Date.now(), opp: log.teams[1].name, oppColor: app.state.opp.teamColor, score: log.score, formation: log.teams[0].formation, oppFormation: log.teams[1].formation, tactic: log.teams[0].tacticName, xg: ts.map(s => +s.xg.toFixed(2)), ratings, seed: log.seed };
-  app.state.history = [...(app.state.history || []), summary].slice(-60);
-  // 컨디션: 경기 후 남은 체력 반영 (다음 경기 전 일부 회복)
+  app.state.history = [...(app.state.history || []).filter(h => h.id !== id), summary].slice(-60);
+  // 컨디션: 경기 후 남은 체력 반영 (다음 경기 전 일부 회복) — 경기 시작 때 값 기준
+  const startCond = app.matchSetup ? Object.fromEntries(app.matchSetup.home.team.players.map(p => [p.id, p.condition ?? 100])) : {};
   log.roster.forEach((r, i) => { if (r.team !== 0) return; const p = app.state.our.players.find(q => q.id === r.id); if (p) p.condition = Math.min(100, Math.round(log.stamina[i] + (100 - log.stamina[i]) * 0.7)); });
+  void startCond;
   app.save();
   try { await matchesDB.put({ id, log, summary }); } catch (e) { app.toast('리플레이 저장 실패 · 결과만 남김'); }
   app.ui.lastMatchId = id;
@@ -113,13 +148,51 @@ export const actions = {
     const { our, opp } = app.state;
     app.ui.matchPhase = 'sim'; app.ui.simProgress = 0; app.render();
     try {
-      const log = await playMatch({ team: { ...our, tactics: undefined }, tactic: app.tactic }, { team: opp, tactic: opp.tactic }, {
+      const setup = JSON.parse(JSON.stringify({ home: { team: { ...our, tactics: undefined }, tactic: app.tactic }, away: { team: opp, tactic: opp.tactic } }));
+      app.matchSetup = { ...setup, seed: Math.floor(Math.random() * 1e9), changes: [] };
+      app.live = { tactic: JSON.parse(JSON.stringify(app.tactic)), shouts: [] };
+      const log = await playMatch(setup.home, setup.away, { seed: app.matchSetup.seed,
         onProgress: p => { app.ui.simProgress = p; const b = document.getElementById('simbar'); if (b) b.style.width = Math.round(p * 100) + '%'; },
       });
       app.matchLog = log; app.ui.liveFrame = 0;
       await storeResult(app, log);
       app.ui.matchPhase = 'live';
     } catch (e) { console.error(e); app.ui.matchPhase = 'pre'; app.toast('경기 계산 중 오류가 났음'); }
+    if (app.ui.screen === 'match') app.render();
+  },
+  openLive(app) { if (replay) { replay.pause(); app.ui.liveFrame = replay.frame; } app.ui.livePanel = true; app.ui.liveDraft = JSON.parse(JSON.stringify(app.live)); app.render(); },
+  closeLive(app) { if (app.ui.liveDraft) app.live = app.ui.liveDraft; app.ui.livePanel = false; app.ui.liveDraft = null; app.render(); },
+  livePreset(app, ds) {
+    const team = app.matchSetup.home.team, pre = JSON.parse(JSON.stringify(app.state.our.tactics[ds.k]));
+    let t = changeFormation(team, app.live.tactic, pre.formation);
+    t = { ...t, name: pre.name, roles: pre.roles, duties: pre.duties, free: pre.free, detail: pre.detail, team: pre.team, attackShape: pre.attackShape, defendShape: pre.defendShape };
+    app.live.tactic = t; app.toast(`${pre.name}의 전술을 지금 선수들에게 적용`); app.render();
+  },
+  liveSel(app, ds) {
+    if (ds.k2 === 'formation') app.live.tactic = changeFormation(app.matchSetup.home.team, app.live.tactic, ds.value);
+    else app.live.tactic[ds.k2] = ds.value;
+    app.render();
+  },
+  liveTeam(app, ds) { app.live.tactic.team[ds.k2] = isNaN(+ds.v) ? ds.v : +ds.v; app.render(); },
+  shout(app, ds) {
+    const L = app.live.shouts, k = ds.k;
+    if (L.includes(k)) app.live.shouts = L.filter(x => x !== k);
+    else { const pair = SHOUT_CONFLICT.find(p => p.includes(k)); app.live.shouts = [...L.filter(x => !(pair && pair.includes(x))), k]; }
+    app.render();
+  },
+  async applyLive(app) {
+    const log = app.matchLog, f = replay ? replay.frame : (app.ui.liveFrame || 0);
+    const tick = Math.floor(f) * log.frameEvery + 1;
+    const setup = app.matchSetup;
+    setup.changes = [...setup.changes.filter(c => c.tick < tick), { tick, team: 0, tactic: JSON.parse(JSON.stringify(app.live.tactic)), shouts: [...app.live.shouts] }];
+    app.ui.livePanel = false; app.ui.liveDraft = null;
+    app.toast('이 시점부터 다시 계산하는 중…', 1500);
+    try {
+      const nl = await playMatch(setup.home, setup.away, { seed: setup.seed, changes: setup.changes });
+      app.matchLog = nl; app.ui.liveFrame = f; leave();
+      await storeResult(app, nl, app.ui.lastMatchId);
+      app.ui.matchPhase = 'live';
+    } catch (e) { console.error(e); app.toast('다시 계산하지 못했음'); }
     if (app.ui.screen === 'match') app.render();
   },
   speed(app, ds) { app.ui.speed = +ds.s; replay && replay.setSpeed(+ds.s); app.root.querySelectorAll('[data-a="speed"]').forEach(b => b.classList.toggle('on', b.dataset.s === ds.s)); },

@@ -68,7 +68,7 @@ export function playerStats(log) {
   for (const e of log.events) {
     const p = P[e.p];
     switch (e.type) {
-      case 'pass': if (p) { p.passes++; if (e.ok) { p.passOk++; if (e.prog >= 10) p.progPasses++; if (e.key) p.keyPasses++; } } break;
+      case 'pass': if (p) { p.passes++; if (e.ok) { p.passOk++; if (e.prog >= 10) p.progPasses++; } } break;
       case 'shot': if (p) { p.shots++; p.xg += e.xg; if (e.outcome === 'goal' || e.outcome === 'saved') p.onTarget++; } break;
       case 'goal': if (p && !e.own) p.goals++; if (e.a >= 0) P[e.a].assists++; break;
       case 'tackle': if (p) { p.tackles++; if (e.ok) p.tacklesWon++; } break;
@@ -88,12 +88,13 @@ export function playerStats(log) {
   const conceded = [log.score[1], log.score[0]];
   for (const p of P) {
     const gd = log.score[p.team] - log.score[1 - p.team];
-    let r = 6.2 + gd * 0.15;
-    r += p.goals * 1.0 + p.assists * 0.6 + p.keyPasses * 0.15 + (p.xg - p.goals * 0.3) * 0.4;
-    r += (p.passes ? (p.passOk / p.passes - 0.78) * 2 : 0) + p.progPasses * 0.03;
-    r += p.tacklesWon * 0.12 + p.interceptions * 0.1 + p.recoveries * 0.03 + p.clears * 0.04 + p.aerials * 0.05 - p.fouls * 0.1;
-    if (p.pos === 'GK') r += p.saves * 0.3 - conceded[p.team] * 0.35 + (conceded[p.team] === 0 ? 0.6 : 0);
-    if (/^D|WB/.test(p.pos) && p.pos !== 'GK') r -= conceded[p.team] * 0.15;
+    const cap = (v, m) => Math.min(m, v);
+    let r = 6.05 + gd * 0.12;
+    r += p.goals * 0.9 + p.assists * 0.55 + cap(p.keyPasses * 0.1, 0.6) + cap(Math.max(0, p.xg - p.goals * 0.5) * 0.3, 0.4);
+    r += (p.passes >= 10 ? (p.passOk / p.passes - 0.8) * 1.5 : 0) + cap(p.progPasses * 0.015, 0.4);
+    r += cap(p.tacklesWon * 0.06 + p.interceptions * 0.05 + p.recoveries * 0.02 + p.clears * 0.03 + p.aerials * 0.03, 0.9) - p.fouls * 0.08;
+    if (p.pos === 'GK') r += cap(p.saves * 0.15, 1.2) - conceded[p.team] * 0.3 + (conceded[p.team] === 0 ? 0.5 : 0);
+    if (/^D|WB/.test(p.pos) && p.pos !== 'GK') r -= conceded[p.team] * 0.12 - (conceded[p.team] === 0 ? 0.3 : 0);
     p.rating = Math.max(3, Math.min(10, Math.round(r * 10) / 10));
   }
   return P;
@@ -165,4 +166,128 @@ export function tacticalCheck(log) {
     }
   }
   return out.map(o => ({ line: o.lineN ? +(o.lineSum / o.lineN).toFixed(1) : 0, rest: o.restN ? +(o.restSum / o.restN).toFixed(1) : 0, width: o.widthN ? +(o.widthSum / o.widthN).toFixed(1) : 0 }));
+}
+
+// ── 리포트 분석 화면용 ──────────────────────────────────────
+// 보기 좌표: 우리 팀(0)은 왼쪽→오른쪽 공격, 상대(1)는 오른쪽→왼쪽 공격 (한 경기장에 같이 그리는 방송 화면 기준)
+export function viewXY(log, ti, tick, x, y) {
+  const [lx, ly] = toLocal(log, ti, tick, x, y);
+  return ti === 0 ? [lx, ly] : [L - lx, W - ly];
+}
+
+// 패스 네트워크 — 방향 있는 연결(A→B, B→A 따로), 평균 터치 위치, 터치 수
+export function passNetwork(log, ti, minN = 5) {
+  const nodes = log.roster.filter(r => r.team === ti).map(r => ({ idx: r.idx, name: r.name, number: r.number, pos: r.pos, x: 0, y: 0, n: 0, passes: 0 }));
+  const by = Object.fromEntries(nodes.map(n => [n.idx, n]));
+  const links = {};
+  for (const e of log.events) {
+    if (e.type !== 'pass' || e.team !== ti) continue;
+    const a = by[e.p]; if (!a) continue;
+    const [x, y] = viewXY(log, ti, e.t, e.x, e.y); a.x += x; a.y += y; a.n++; a.passes++;
+    if (e.ok && by[e.r]) {
+      const b = by[e.r]; const [x2, y2] = viewXY(log, ti, e.t, e.x2, e.y2); b.x += x2; b.y += y2; b.n++;
+      const k = `${e.p}>${e.r}`; links[k] = (links[k] || { from: e.p, to: e.r, n: 0 }); links[k].n++;
+    }
+  }
+  for (const n of nodes) if (n.n) { n.x /= n.n; n.y /= n.n; }
+  return { nodes, links: Object.values(links).filter(l => l.n >= minN), maxTouch: Math.max(1, ...nodes.map(n => n.n)) };
+}
+
+// 슈팅 목록 — 공격 방향 기준 좌표(골문 x=105)
+export function shotList(log, ti, playerIdx = null) {
+  const out = [];
+  for (const e of log.events) {
+    if (e.type !== 'shot' || e.team !== ti) continue;
+    if (playerIdx != null && e.p !== playerIdx) continue;
+    const [x, y] = toLocal(log, ti, e.t, e.x, e.y);
+    out.push({ x, y, xg: e.xg, goal: e.outcome === 'goal', outcome: e.outcome, kind: e.kind, p: e.p, t: e.t });
+  }
+  return out;
+}
+
+// 패스 화살표 — filter: final3(파이널 서드 진입) | prog(전진) | all
+export function passArrows(log, ti, { filter = 'final3', result = 'all', player = null, half = 'all' } = {}) {
+  const h2 = log.halves[1]?.start ?? Infinity;
+  const out = [];
+  for (const e of log.events) {
+    if (e.type !== 'pass' || e.team !== ti) continue;
+    if (player != null && e.p !== player) continue;
+    if (half === '1' && e.t >= h2) continue; if (half === '2' && e.t < h2) continue;
+    if (result === 'ok' && !e.ok) continue; if (result === 'fail' && e.ok) continue;
+    const [ax, ay] = toLocal(log, ti, e.t, e.x, e.y), [bx, by] = toLocal(log, ti, e.t, e.x2, e.y2);
+    if (filter === 'final3' && !(ax < 70 && bx >= 70)) continue;
+    if (filter === 'prog' && !(bx - ax >= 10 || (bx > 88.5 && Math.abs(by - 34) < 20 && !(ax > 88.5 && Math.abs(ay - 34) < 20)))) continue;
+    const v1 = ti === 0 ? [ax, ay] : [L - ax, W - ay], v2 = ti === 0 ? [bx, by] : [L - bx, W - by];
+    out.push({ x1: v1[0], y1: v1[1], x2: v2[0], y2: v2[1], ok: !!e.ok, p: e.p, cross: !!e.cross });
+  }
+  return out;
+}
+
+// 부드러운 히트맵 — 촘촘한 격자 + 가우시안 비슷한 흐림
+export function smoothHeat(log, who, mode = 'all', gx = 84, gy = 54) {
+  const g = new Float32Array(gx * gy);
+  if (!log.frames) return { g, gx, gy, max: 0 };
+  const idxs = typeof who === 'number' ? [who] : (who === 'team0' ? [...Array(11).keys()] : [...Array(11).keys()].map(i => i + 11));
+  const ti = idxs[0] < 11 ? 0 : 1;
+  let last = 0;
+  for (let f = 0; f < log.nFrames; f++) {
+    const o = f * log.frameStride, ow = log.frames[o + 47];
+    if (ow >= 0) last = ow < 11 ? 0 : 1;
+    if (mode === 'att' && last !== ti) continue;
+    if (mode === 'def' && last === ti) continue;
+    for (const i of idxs) {
+      const [x, y] = viewXY(log, ti, f * log.frameEvery, log.frames[o + i * 2] / 10, log.frames[o + i * 2 + 1] / 10);
+      const cx = Math.min(gx - 1, Math.max(0, Math.floor(x / L * gx))), cy = Math.min(gy - 1, Math.max(0, Math.floor(y / W * gy)));
+      g[cy * gx + cx]++;
+    }
+  }
+  // 상자 흐림 3번 ≈ 가우시안
+  const tmp = new Float32Array(g.length), r = 3;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) { let s = 0, n = 0; for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= 0 && xx < gx) { s += g[y * gx + xx]; n++; } } tmp[y * gx + x] = s / n; }
+    for (let y = 0; y < gy; y++) for (let x = 0; x < gx; x++) { let s = 0, n = 0; for (let k = -r; k <= r; k++) { const yy = y + k; if (yy >= 0 && yy < gy) { s += tmp[yy * gx + x]; n++; } } g[y * gx + x] = s / n; }
+  }
+  let max = 0; for (const v of g) max = Math.max(max, v);
+  return { g, gx, gy, max, ti };
+}
+
+// 공간 지배력 — 각 칸에 누가 먼저 닿는지 (위치 + 0.7초 진행 + 주력)
+export function controlGrid(log, f, gx = 42, gy = 27) {
+  const F = log.frames, S = log.frameStride, o = f * S, op = Math.max(0, f - 1) * S;
+  const P = [];
+  for (let i = 0; i < 22; i++) {
+    const x = F[o + i * 2] / 10, y = F[o + i * 2 + 1] / 10;
+    const vx = (F[o + i * 2] - F[op + i * 2]) / 10 * (10 / log.frameEvery), vy = (F[o + i * 2 + 1] - F[op + i * 2 + 1]) / 10 * (10 / log.frameEvery);
+    P.push({ x: x + vx * 0.7, y: y + vy * 0.7, v: log.roster[i].vmax || 7.5, team: i < 11 ? 0 : 1 });
+  }
+  const g = new Float32Array(gx * gy);
+  for (let cy = 0; cy < gy; cy++) for (let cx = 0; cx < gx; cx++) {
+    const X = (cx + 0.5) / gx * L, Y = (cy + 0.5) / gy * W;
+    let a = 1e9, b = 1e9;
+    for (const p of P) { const t = Math.hypot(p.x - X, p.y - Y) / p.v; if (p.team === 0) { if (t < a) a = t; } else if (t < b) b = t; }
+    g[cy * gx + cx] = 1 / (1 + Math.exp(-(b - a) * 4));   // 1 = 홈 팀이 장악
+  }
+  return { g, gx, gy };
+}
+
+// 경기 전체 공간 지배 요약 (5초마다 표본) — 홈 팀 기준 비율, 구역별
+export function controlSummary(log) {
+  if (!log.frames) return null;
+  const h2 = log.halves[1]?.start ?? Infinity;
+  const res = { all: [0, 0], half: [[0, 0], [0, 0]], thirds: [[0, 0], [0, 0], [0, 0]] };
+  const step = Math.round(25 / 1);  // 25프레임 = 5초
+  for (let f = 0; f < log.nFrames; f += step) {
+    const { g, gx, gy } = controlGrid(log, f, 21, 14);
+    const tick = f * log.frameEvery, second = tick >= h2;
+    for (let cy = 0; cy < gy; cy++) for (let cx = 0; cx < gx; cx++) {
+      const v = g[cy * gx + cx];
+      // 홈 팀 공격 방향 기준 구역 (전반은 오른쪽, 후반은 왼쪽 공격)
+      const xHome = second ? (gx - 1 - cx) : cx;
+      const third = Math.min(2, Math.floor(xHome / gx * 3));
+      res.all[0] += v; res.all[1]++; res.half[second ? 1 : 0][0] += v; res.half[second ? 1 : 0][1]++;
+      res.thirds[third][0] += v; res.thirds[third][1]++;
+    }
+  }
+  const pct = ([s, n]) => n ? Math.round(s / n * 100) : 0;
+  return { all: pct(res.all), half: res.half.map(pct), thirds: res.thirds.map(pct) };
 }

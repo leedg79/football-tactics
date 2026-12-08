@@ -32,7 +32,7 @@ export const I = {
   trash: svg('<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>', 12),
 };
 
-export const EMBLEM = `<svg width="30" height="34" viewBox="0 0 30 34" role="img" aria-label="구단 엠블럼"><path d="M15 1l13 5v10c0 8-6 14-13 17C8 30 2 24 2 16V6z" fill="#2e2557" stroke="#ffd54a" stroke-width="1.5"/><path d="M15 7l2.2 4.5 5 .7-3.6 3.5.9 5L15 18.3 10.5 20.7l.9-5-3.6-3.5 5-.7z" fill="#ffd54a"/></svg>`;
+export const EMBLEM = `<img src="./icons/icon-64.png" width="36" height="36" alt="TACTICS" style="border-radius:9px;box-shadow:0 2px 6px #00000080">`;
 
 export function stars(v, size = 10) {
   let s = '';

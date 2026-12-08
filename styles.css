@@ -11,8 +11,9 @@
 html, body { margin: 0; height: 100%; background: #0b0818; overflow: hidden; color: #fff; font-family: var(--f); }
 button, input, select { font-family: inherit; color: inherit; }
 button { cursor: pointer; }
-#stage-wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-#stage { width: 844px; height: 390px; position: relative; overflow: hidden; transform-origin: center center; flex: none;
+html, body { position: fixed; inset: 0; overscroll-behavior: none; touch-action: manipulation; }
+#stage-wrap { position: fixed; inset: 0; overflow: hidden; }
+#stage { width: 844px; height: 390px; position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0;
   background: radial-gradient(120% 90% at 70% 0%, #241b4a 0%, var(--bg) 60%); display: flex; font-size: 11px; }
 #rotate { display: none; position: fixed; inset: 0; background: var(--bg); z-index: 99; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: var(--yel); font-size: 15px; text-align: center; padding: 20px; }
 @media (orientation: portrait) and (max-width: 700px) { #rotate { display: flex; } }
@@ -138,7 +139,7 @@ button { cursor: pointer; }
 .timeline { position: relative; height: 22px; border-radius: 6px; background: var(--rail); border: 1px solid #2b2452; cursor: pointer; }
 .timeline .pos { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--yel); box-shadow: 0 0 6px var(--yel); }
 .timeline .mk { position: absolute; top: 3px; width: 3px; height: 14px; border-radius: 2px; transform: translateX(-50%); }
-.statrow { display: grid; grid-template-columns: 62px minmax(0,1fr) 62px; align-items: center; gap: 8px; height: 30px; font-size: 11px; }
+.statrow { display: grid; grid-template-columns: 70px minmax(0,1fr) 70px; align-items: center; gap: 8px; height: 30px; font-size: 11px; }
 .statrow .bars { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: #3a3166; }
 .alert { display: flex; gap: 8px; align-items: flex-start; padding: 5px 8px; border-radius: 9px; background: linear-gradient(90deg, #4a3c10, #2a2218); border: 1px solid #ffd54a55; color: var(--yel); font-size: 11px; line-height: 1.4; }
 .alert i { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--yel); color: #2a1d00; display: flex; align-items: center; justify-content: center; font: 700 12px var(--n); font-style: normal; }

@@ -24,7 +24,7 @@ function getWorker() {
 export function playMatch(home, away, opts = {}) {
   const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
   const frames = opts.frames !== false;
-  const payload = JSON.parse(JSON.stringify({ home, away }));
+  const payload = JSON.parse(JSON.stringify({ home, away, changes: opts.changes || [] }));
   const w = getWorker();
   if (!w) return Promise.resolve(simulate({ ...payload, seed, frames, onProgress: opts.onProgress }));
   const id = ++seq;

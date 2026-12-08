@@ -271,7 +271,7 @@ function autoAttack(slots, roles, eff, tm) {
   info.forEach((q, k) => {
     const [x, y, lane] = best.tpl.pts[best.asg[k]];
     const e = eff[q.i];
-    pos[q.i] = { x: x + clamp((e.attack - 3) * 1.2, -3, 3), y: 34 + (y - 34) * (0.86 + 0.07 * (tm.attWidth - 1)) };
+    pos[q.i] = { x: x + clamp((e.attack - 3) * 1.2, -3, 3), y: 34 + (y - 34) * (0.86 + 0.07 * (tm.attWidth - 1)), lane };
     if (LINE_OF[lane] === 2 && q.p < (lane === 'W' ? 1.0 : 1.35)) {
       const li = LANE_Y.reduce((b, ly, n) => Math.abs(ly - y) < Math.abs(LANE_Y[b] - y) ? n : b, 0);
       notes.push({ mode: 'att', slot: q.i, text: `${LANE_NAME[li]} 담당 공격수 없음 — ${q.role.name}이(가) 올라가서 메움` });
@@ -319,7 +319,7 @@ export function phasePositions(t, players) {
     const e = eff[i];
     if (s.pos === 'GK') return { base: { x: s.x, y: s.y }, att: { x: 9 + (e.attack - 1) * 1.5, y: 34 }, def: { x: 5, y: 34 } };
     const a = autoA.pos[i], d = autoD.pos[i];
-    return { base: { x: s.x, y: s.y }, att: { x: clamp(a.x, 14, 90), y: clamp(a.y, 3, 65) }, def: { x: clamp(d.x, 10, 70), y: clamp(d.y, 4, 64) } };
+    return { base: { x: s.x, y: s.y }, att: { x: clamp(a.x, 14, 90), y: clamp(a.y, 3, 65), lane: a.lane }, def: { x: clamp(d.x, 10, 70), y: clamp(d.y, 4, 64) } };
   });
   const msgs = [];
   const notes = t.attackShape === 'auto' || !ATTACK_SHAPES[t.attackShape] ? autoA.notes : [];

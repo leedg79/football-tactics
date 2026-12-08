@@ -39,22 +39,22 @@ export function teamStats(log) {
   const S = [0, 1].map(ti => ({
     goals: log.score[ti], shots: 0, onTarget: 0, xg: 0, passes: 0, passOk: 0, passAcc: 0, progPasses: 0, crosses: 0, crossOk: 0,
     tackles: 0, tacklesWon: 0, interceptions: 0, fouls: 0, corners: 0, offsides: 0, saves: 0, possession: poss[ti],
-    distance: 0, pressures: 0, combos: 0, combosOk: 0, overlaps: 0, overlapsOk: 0,
+    distance: 0, pressures: 0, combos: 0, combosOk: 0, overlaps: 0, overlapsOk: 0, draws: 0, drawsOk: 0, decoys: 0, rotations: 0, longPasses: 0, longOk: 0,
   }));
   for (const e of log.events) {
     const s = S[e.team];
     if (!s) continue;
     switch (e.type) {
       case 'shot': s.shots++; s.xg += e.xg; if (e.outcome === 'goal' || e.outcome === 'saved') s.onTarget++; break;
-      case 'pass': s.passes++; if (e.ok) { s.passOk++; if (e.prog >= 10) s.progPasses++; } if (e.cross) { s.crosses++; if (e.ok) s.crossOk++; } break;
+      case 'pass': if (e.long && !e.cross) { s.longPasses++; if (e.ok) s.longOk++; } s.passes++; if (e.ok) { s.passOk++; if (e.prog >= 10) s.progPasses++; } if (e.cross) { s.crosses++; if (e.ok) s.crossOk++; } break;
       case 'tackle': s.tackles++; if (e.ok) s.tacklesWon++; break;
       case 'intercept': s.interceptions++; break;
       case 'foul': s.fouls++; break;
       case 'corner': s.corners++; break;
       case 'offside': s.offsides++; break;
       case 'save': s.saves++; break;
-      case 'move': if (e.kind === 'onetwo' || e.kind === 'thirdman') s.combos++; else s.overlaps++; break;
-      case 'moveOk': if (e.kind === 'onetwo' || e.kind === 'thirdman') s.combosOk++; else s.overlapsOk++; break;
+      case 'move': { const k = e.kind; if (k === 'onetwo' || k === 'thirdman' || k === 'relay') s.combos++; else if (k === 'overlap' || k === 'underlap') s.overlaps++; else if (k === 'draw') s.draws++; else if (k === 'decoy') s.decoys++; else if (k === 'rotate') s.rotations++; break; }
+      case 'moveOk': { const k = e.kind; if (k === 'onetwo' || k === 'thirdman' || k === 'relay') s.combosOk++; else if (k === 'overlap' || k === 'underlap') s.overlapsOk++; else if (k === 'draw') s.drawsOk++; break; }
     }
   }
   for (const s of S) s.passAcc = s.passes ? Math.round(s.passOk / s.passes * 100) : 0;

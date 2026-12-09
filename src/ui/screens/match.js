@@ -92,7 +92,7 @@ export function render(app) {
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
     <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>전술·지시</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
     ${app.live && app.live.shouts.length ? `<span class="lbl ell yel">지시: ${app.live.shouts.map(k => SHOUTS[k].label).join(' · ')}</span>` : ''}</div>`;
-  return topbar(app, '경기', '실시간 경기 분석') + `<div class="match-workspace">${scoreboard}<div class="match-grid"><section class="card match-stats"><div class="board-heading"><b>주요 지표</b></div><div id="liveStats">${liveStatsHTML(log,f)}</div></section><section class="card match-pitch"><div class="board-heading"><b>실시간 전술판</b><span class="lbl">2D</span></div><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></section>${right}</div>${scrubBar(log,f,'m')}</div>`+livePanel(app)+tacMenuSheet(app);
+  return topbar(app, '경기', '실시간 경기 분석') + `<div class="match-workspace">${scoreboard}<div class="match-grid"><section class="card match-pitch"><div class="board-heading"><b>실시간 전술판</b><span class="lbl">2D</span></div><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></section>${right}</div>${scrubBar(log,f,'m')}</div>`+livePanel(app)+tacMenuSheet(app);
 }
 
 export function after(app, root) {

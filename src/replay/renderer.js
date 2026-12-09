@@ -50,6 +50,7 @@ export function createReplay(canvas, log, opts = {}) {
   const kits = log.teams.map(t => ({ fill: t.kit || '#e6e9e8', text: t.kitText || '#202a31' }));
   if (kits[0].fill.toLowerCase() === kits[1].fill.toLowerCase()) kits[1] = { fill: '#dc8784', text: '#321f22' };
   let flash = null;
+  const faceAng = [];
   const evByFrame = new Map();
   for (const e of log.events) {
     if (!['goal', 'shot', 'save', 'foul', 'offside', 'corner', 'tackle'].includes(e.type)) continue;
@@ -72,27 +73,36 @@ export function createReplay(canvas, log, opts = {}) {
     if (api.overlay) api.overlay(ctx, Math.round(frame), { X, Y, sx, sy, dpr });
     const f0 = Math.floor(frame), f1 = Math.min(log.nFrames - 1, f0 + 1), t = frame - f0;
     const F = log.frames, S = log.frameStride, o0 = f0 * S, o1 = f1 * S;
-    const R = Math.max(8.5 * dpr, 2.1 * sx);
+    const R = Math.max(6.8 * dpr, 1.7 * sx);
+    // 배색: 우리 팀(홈) 파랑 원·붉은 테두리·노란 번호, 상대 흰 원·검은 테두리·검은 번호, 골키퍼는 따로
+    const KIT = [{ fill: '#1f4fc4', line: '#e2303f', num: '#ffd84a' }, { fill: '#ffffff', line: '#15181d', num: '#15181d' }];
+    const GKK = [{ fill: '#7a1b45', line: '#3a0c20', num: '#ffffff' }, { fill: '#e3242b', line: '#5a0b0e', num: '#ffffff' }];
+    const fp = Math.max(0, f0 - 1), fn = Math.min(log.nFrames - 1, f0 + 2), op = fp * S, on = fn * S;
+    const bxNow = lerp(F[o0 + 44], F[o1 + 44], t) / 10, byNow = lerp(F[o0 + 45], F[o1 + 45], t) / 10;
     // 선수 — 공 가진 선수는 맨 위에 그림
     const order = [...Array(22).keys()]; const own = F[o0 + 47]; if (own >= 0) { order.splice(order.indexOf(own), 1); order.push(own); }
     for (const i of order) {
       const x = lerp(F[o0 + i * 2], F[o1 + i * 2], t) / 10, y = lerp(F[o0 + i * 2 + 1], F[o1 + i * 2 + 1], t) / 10;
-      const r = roster[i], k = kits[r.team], gk = r.pos === 'GK';
-      ctx.beginPath(); ctx.arc(X(x), Y(y) + R * 0.25, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
-      const g = ctx.createRadialGradient(X(x) - R * 0.35, Y(y) - R * 0.35, R * 0.1, X(x), Y(y), R);
-      const base = gk ? (r.team === 0 ? '#d4bd8d' : '#91b7cc') : k.fill;
-      g.addColorStop(0, '#ffffffaa'); g.addColorStop(0.35, base); g.addColorStop(1, base);
-      ctx.beginPath(); ctx.arc(X(x), Y(y), R, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
-      ctx.lineWidth = 1.5 * dpr; ctx.strokeStyle = F[o0 + 47] === i ? '#d4bd8d' : (r.team === 0 ? '#477e87' : '#321f22'); ctx.stroke();
-      if (F[o0 + 47] === i) { ctx.beginPath(); ctx.arc(X(x), Y(y), R + 3 * dpr, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,213,74,0.6)'; ctx.lineWidth = 2 * dpr; ctx.stroke(); }
-      // 등번호: 굵게 + 대비 테두리
-      const txt = gk ? '#202a31' : k.text;
-      const light = /^#(f|e|d|c)/i.test(txt);
-      ctx.font = `700 ${Math.round(R * 1.15)}px "Barlow Condensed", "Arial Narrow", "Noto Sans KR", sans-serif`;
+      const r = roster[i], gk = r.pos === 'GK', c = (gk ? GKK : KIT)[r.team];
+      // 몸 방향: 움직이면 진행 방향, 서 있으면 공 쪽 (부드럽게 돌림)
+      let dx = (F[on + i * 2] - F[op + i * 2]) / 10, dy = (F[on + i * 2 + 1] - F[op + i * 2 + 1]) / 10;
+      if (Math.hypot(dx, dy) < 0.6) { dx = bxNow - x; dy = byNow - y; }
+      const want = Math.atan2(dy, dx), prev = faceAng[i] ?? want;
+      const ang = prev + Math.atan2(Math.sin(want - prev), Math.cos(want - prev)) * 0.35; faceAng[i] = ang;
+      const cx = X(x), cy = Y(y);
+      ctx.beginPath(); ctx.arc(cx, cy + R * 0.22, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fill();
+      // 방향 화살표(테두리에 붙은 작은 삼각형)
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * R * 1.5, cy + Math.sin(ang) * R * 1.5);
+      ctx.lineTo(cx + Math.cos(ang + 0.55) * R * 0.92, cy + Math.sin(ang + 0.55) * R * 0.92);
+      ctx.lineTo(cx + Math.cos(ang - 0.55) * R * 0.92, cy + Math.sin(ang - 0.55) * R * 0.92);
+      ctx.closePath(); ctx.fillStyle = c.line; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fillStyle = c.fill; ctx.fill();
+      ctx.lineWidth = Math.max(1.6 * dpr, R * 0.2); ctx.strokeStyle = c.line; ctx.stroke();
+      if (F[o0 + 47] === i) { ctx.beginPath(); ctx.arc(cx, cy, R + 3 * dpr, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(255,213,74,0.7)'; ctx.lineWidth = 2 * dpr; ctx.stroke(); }
+      ctx.font = `700 ${Math.round(R * 1.1)}px "Barlow Condensed", "Arial Narrow", "Noto Sans KR", sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(2, R * 0.22); ctx.strokeStyle = light ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.85)';
-      ctx.strokeText(String(r.number), X(x), Y(y) + 0.6 * dpr);
-      ctx.fillStyle = txt; ctx.fillText(String(r.number), X(x), Y(y) + 0.6 * dpr);
+      ctx.fillStyle = c.num; ctx.fillText(String(r.number), cx, cy + 0.6 * dpr);
     }
     // 공
     const bx = lerp(F[o0 + 44], F[o1 + 44], t) / 10, by = lerp(F[o0 + 45], F[o1 + 45], t) / 10, bz = lerp(F[o0 + 46], F[o1 + 46], t) / 10;

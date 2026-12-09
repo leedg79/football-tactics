@@ -21,7 +21,9 @@ function measure(log, ti) {
   const m = { goals: log.score[ti], shots: st.shots, onTarget: st.onTarget, xg: st.xg, passes: st.passes, passAcc: st.passAcc, distance: st.distance, offsides: st.offsides, tackles: st.tackles, possession: st.possession };
   // 패스 방향(각도 ±45°), 롱패스, 받은 패스 비중
   let fwd = 0, side = 0, back = 0, n = 0, long = 0, longOk = 0, progOk = 0;
-  const plen = [[0, 0], [0, 0], [0, 0]];   // 수비 진영 / 중원 / 공격 진영 (성공 패스 길이 합, 수)
+  const plen = [[0, 0], [0, 0], [0, 0]];
+  let hsN = 0, hsDiag = 0; const rcv = [0, 0, 0, 0, 0];
+  for (const e of log.events) if (e.type === 'rcv' && e.team === ti) rcv[e.m]++;   // 수비 진영 / 중원 / 공격 진영 (성공 패스 길이 합, 수)
   const rec = {}, pairs = {}; let recTot = 0;
   for (const e of log.events) {
     if (e.type !== 'pass' || e.team !== ti || e.cross) continue;
@@ -30,6 +32,7 @@ function measure(log, ti) {
     n++; if (ang < 45) fwd++; else if (ang <= 135) side++; else back++;
     if (e.long) { long++; if (e.ok) longOk++; }
     if (e.ok && e.prog >= 10) progOk++;
+    if (x1 > 40 && ((y1 > 13.6 && y1 < 27.2) || (y1 > 40.8 && y1 < 54.4)) && x2 - x1 > 4) { hsN++; const a = Math.atan2(Math.abs(y2 - y1), x2 - x1); if (a > 0.35 && a < 1.15) hsDiag++; }
     if (e.ok) { const z = x1 < 35 ? 0 : x1 < 70 ? 1 : 2; plen[z][0] += Math.hypot(x2 - x1, y2 - y1); plen[z][1]++; }
     if (e.ok && e.r >= 0 && log.roster[e.r]?.team === ti) {
       rec[e.r] = (rec[e.r] || 0) + 1; recTot++;
@@ -37,7 +40,8 @@ function measure(log, ti) {
     }
   }
   const pl = z => plen[z][1] ? plen[z][0] / plen[z][1] : null;
-  Object.assign(m, { plDef: pl(0), plMid: pl(1), plAtt: pl(2), plAll: (plen[0][0] + plen[1][0] + plen[2][0]) / (plen[0][1] + plen[1][1] + plen[2][1] || 1), fwdPct: fwd / n * 100, sidePct: side / n * 100, backPct: back / n * 100, longPasses: long, longOk, progPasses: progOk });
+  const rT = rcv[1] + rcv[2] + rcv[3] + rcv[4] || 1;
+  Object.assign(m, { rcvOne: rcv[1] / rT * 100, rcvSet: rcv[2] / rT * 100, rcvTouch: rcv[3] / rT * 100, rcvShield: rcv[4] / rT * 100, hsDiag: hsN ? hsDiag / hsN * 100 : null, plDef: pl(0), plMid: pl(1), plAtt: pl(2), plAll: (plen[0][0] + plen[1][0] + plen[2][0]) / (plen[0][1] + plen[1][1] + plen[2][1] || 1), fwdPct: fwd / n * 100, sidePct: side / n * 100, backPct: back / n * 100, longPasses: long, longOk, progPasses: progOk });
   const pm = log.roster.filter(r => r.team === ti && PLAYMAKER.includes(ROLES[r.role]?.name)).map(r => r.idx);
   const recSorted = Object.entries(rec).sort((a, b) => b[1] - a[1]);
   m.playmakerShare = pm.length ? pm.reduce((s, i) => s + (rec[i] || 0), 0) / pm.length / recTot * 100 : null;
@@ -107,9 +111,9 @@ function run() {
 const LABEL = {
   goals: '골', shots: '슈팅', onTarget: '유효 슈팅', xg: 'xG', progPasses: '전진 패스(10m+ 성공)', entries3: '공격 지역(70m+) 진입', entriesBox: '박스 진입',
   passes: '패스', passAcc: '패스 성공률%', longPasses: '롱패스', longOk: '롱패스 성공', fwdPct: '앞 패스%', sidePct: '옆 패스%', backPct: '뒤 패스%',
-  possession: '점유%', plAll: '패스 길이(성공) m', plDef: '패스 길이 수비 진영', plMid: '패스 길이 중원', plAtt: '패스 길이 공격 진영', sup10: '공 주변 10m 동료', sup15: '공 주변 15m 동료', zonePlus: '공 구역 수적 우위%', widthAtt: '팀 폭(소유)', lenAtt: '팀 길이(소유)', widthDef: '팀 폭(비소유)', lenDef: '팀 길이(비소유)', distance: '이동 거리km', runPct: '공 없는 선수 달리기%', cbHeight: '센터백 높이(공 60m+)', playmakerShare: '플레이메이커 받은 패스%', topReceiverShare: '최다 수신 선수%', top3PairShare: '상위 3쌍 비중%', offsides: '오프사이드', tackles: '태클',
+  possession: '점유%', plAll: '패스 길이(성공) m', plDef: '패스 길이 수비 진영', plMid: '패스 길이 중원', plAtt: '패스 길이 공격 진영', rcvOne: '받기 원터치%', rcvSet: '받기 세우기%', rcvTouch: '받기 방향 터치%', rcvShield: '받기 버티기%', hsDiag: '하프스페이스 전진 중 대각선%', sup10: '공 주변 10m 동료', sup15: '공 주변 15m 동료', zonePlus: '공 구역 수적 우위%', widthAtt: '팀 폭(소유)', lenAtt: '팀 길이(소유)', widthDef: '팀 폭(비소유)', lenDef: '팀 길이(비소유)', distance: '이동 거리km', runPct: '공 없는 선수 달리기%', cbHeight: '센터백 높이(공 60m+)', playmakerShare: '플레이메이커 받은 패스%', topReceiverShare: '최다 수신 선수%', top3PairShare: '상위 3쌍 비중%', offsides: '오프사이드', tackles: '태클',
 };
-const ORDER = ['progPasses', 'entries3', 'entriesBox', 'shots', 'onTarget', 'goals', 'xg', 'passes', 'passAcc', 'longPasses', 'longOk', 'fwdPct', 'sidePct', 'backPct', 'possession', 'plAll', 'plDef', 'plMid', 'plAtt', 'sup10', 'sup15', 'zonePlus', 'widthAtt', 'lenAtt', 'widthDef', 'lenDef', 'distance', 'runPct', 'cbHeight', 'playmakerShare', 'topReceiverShare', 'top3PairShare', 'offsides', 'tackles'];
+const ORDER = ['progPasses', 'entries3', 'entriesBox', 'shots', 'onTarget', 'goals', 'xg', 'passes', 'passAcc', 'longPasses', 'longOk', 'fwdPct', 'sidePct', 'backPct', 'possession', 'plAll', 'plDef', 'plMid', 'plAtt', 'rcvOne', 'rcvSet', 'rcvTouch', 'rcvShield', 'hsDiag', 'sup10', 'sup15', 'zonePlus', 'widthAtt', 'lenAtt', 'widthDef', 'lenDef', 'distance', 'runPct', 'cbHeight', 'playmakerShare', 'topReceiverShare', 'top3PairShare', 'offsides', 'tackles'];
 const fmt = v => v == null ? '-' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
 
 const res = run();

@@ -17,7 +17,7 @@ export const ENGINE_VERSION = 1;
 export function simulate({ home, away, seed = 1, frames = true, onProgress = null, changes = [] }) {
   const rng = makeRng(seed);
   const DIAG = globalThis.__passDiag || null;   // 측정용 (보통은 null)
-  let lastAlt = null;
+  let lastAlt = null, lastOpts = [];
   const sides = [{ ...home }, { ...away }];
   const tacticsAtStart = sides.map(sd => JSON.parse(JSON.stringify(sd.tactic)));
   const E = [];                        // 22명
@@ -361,6 +361,13 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         // 가치
         let value = V(ti, PX, PY) * (1 - P.gapValue * sigmoid((0.3 - gap) * 3)) + (inst.tempo - 3) * 0.002 * (prog > 0 ? 1 : 0);
         if (m.isGk) value -= 0.012;
+        // 하프스페이스에서 대각선 패스: 받는 선수가 골문을 보며 받음(센터백-풀백 사이 채널·안쪽 줄 사이·바깥 측면), 세로로 줄 사이에 넣으면 등지고 받음
+        {
+          const hsC = X > 40 && ((Y > 13.6 && Y < 27.2) || (Y > 40.8 && Y < 54.4));
+          const ang = Math.atan2(Math.abs(PY - Y), PX - X);           // 0 = 정면, π/2 = 옆
+          if (prog > 4 && ang > 0.35 && ang < 1.15) value += (hsC ? P.diagHS : P.diagHS * 0.4) * (1 + 0.5 * (e.roleName && /플레이메이커|레지스타|엔간체|트레콰르티스타/.test(e.roleName) ? 1 : 0)) + (hsC && PX > offLine - 2 && g.type !== 'feet' ? P.diagHS * 0.6 : 0);
+          else if (prog > 6 && ang <= 0.25 && g.type === 'feet' && backPress(m) > 0.3) value -= P.diagHS * 0.5;
+        }
         if (prog < -3 && !m.isGk) value += pressure * 0.014 * (1.3 - 0.1 * e.eff.passRisk) + (T[ti].phase === 'settle' ? 0.004 : 0);
         if (m.idx === e.lastFrom && prog < 4) value *= 0.8;
         const pk = e.idx < m.idx ? e.idx * 32 + m.idx : m.idx * 32 + e.idx, rep = (T[ti].pairs && T[ti].pairs[pk]) || 0;
@@ -441,7 +448,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const inBox = teamOf(ti).filter(m => lx(ti, m.x) > 87 && Math.abs(ly(ti, m.y) - 34) < 12 && m !== e).length;
       if (inBox) {
         const u = (0.09 + 0.035 * inBox) * (0.45 + 0.55 * e.n.crossing) * (0.6 + 0.13 * e.eff.cross) + 0.03;
-        opts.push({ kind: 'cross', u: u + noise() });
+        // 하프스페이스에서 감아 올리는 크로스는 두 센터백 사이를 노림
+        const uH = Math.abs(Y - 34) < 21 ? u * 1.1 : u;
+        opts.push({ kind: 'cross', u: uH + noise() });
       }
     }
     // 드리블: 목표 구역(골대·포켓·줄 사이)까지 자력으로 갈 수 있나 → 도착하면 포위되나 → 그때 선택지가 있나
@@ -500,6 +509,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
 
     opts.sort((a, b) => b.u - a.u);
     if (DIAG) lastAlt = opts.filter(o => o.kind === 'pass' || o.kind === 'long' || o.kind === 'chip').map(o => ({ p: o.p, prog: o.prog }));
+    lastOpts = opts;
     return opts[0] || { kind: 'hold', u: 0 };
   }
 
@@ -622,6 +632,58 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   const BXof = ti => lx(ti, B.owner >= 0 ? E[B.owner].x : B.x);
   // 침투 역할: 뛰어 들어가려는 성향이 큰 선수(공격 지역에서는 다가오기보다 공간으로 뜀)
   const isRunner = e => !e.isGk && (e.eff.runs >= 3 || runK(e) >= 3.5 || ((e.roleGroup === 'FB' || e.roleGroup === 'WB') && e.eff.overlap !== 'none' && e.eff.attack >= 3));
+  // ── 공격 중 조직: 팀 길이 압축(라인 끌어올리기) → 비운 주요 자리 메우기(연쇄 2단계) → 너무 붙은 목표 밀어내기 ──
+  function organize(ti, team, target, anchor, carrier, CX, CY, restSet, BX) {
+    const opp = 1 - ti, inst = T[ti].inst;
+    const field = team.filter(m => !m.isGk && m.idx !== B.owner && target.has(m));
+    if (!field.length) return;
+    const moving = m => (m.sup && m.sup.until > tick) || (m.wall && m.wall.until > tick) || m.runUntil > tick || m.crash;
+    // 1) 팀 길이 상한: 가장 앞 선수(침투 중 제외) 기준 35~40m 뒤까지만, 뒷줄은 공 따라 올라옴
+    let front = carrier ? CX : BX;
+    for (const m of field) if (!m.runUntil || m.runUntil <= tick) front = Math.max(front, target.get(m).X);
+    let oppTop = 105; for (const o of teamOf(opp)) { if (o.isGk) continue; const ox = lx(ti, o.x); if (ox < BX - 10) oppTop = Math.min(oppTop, ox); }
+    const Lcap = 38 - (inst.line - 3) * 2.5;
+    const minX = Math.min(front - Lcap, BX - 8, oppTop + 6);
+    for (const m of field) { const t = target.get(m); if (t.X < minX) t.X = t.X + (minX - t.X) * 0.8; }
+    // 2) 빈자리 메우기: 전술 자리에서 12m 넘게 떠난 선수의 자리가 공보다 뒤·중앙이거나 휴식 수비면 가까운 동료가 절반쯤 덮음
+    const covered = new Set();
+    const holes = [];
+    for (const m of field) {
+      const a = anchor.get(m), t = target.get(m); if (!a) continue;
+      if (Math.hypot(t.X - a.X, t.Y - a.Y) < 12) continue;
+      if ((a.X < (carrier ? CX : BX) && Math.abs(a.Y - 34) < 22) || restSet.has(m)) holes.push({ X: a.X, Y: a.Y, who: m, lvl: 1 });
+    }
+    for (let h = 0; h < holes.length && h < 6; h++) {
+      const hole = holes[h];
+      let bm = null, bd = 18;
+      for (const m of field) {
+        if (m === hole.who || covered.has(m) || moving(m) || (carrier && m === carrier)) continue;
+        const t = target.get(m), d = Math.hypot(t.X - hole.X, t.Y - hole.Y);
+        if (d < bd) { bd = d; bm = m; }
+      }
+      if (!bm) continue;
+      covered.add(bm);
+      const t = target.get(bm), a = anchor.get(bm), k = hole.lvl === 1 ? 0.5 : 0.3;
+      const ox = t.X, oy = t.Y;
+      t.X += (hole.X - t.X) * k; t.Y += (hole.Y - t.Y) * k;
+      // 덮으러 간 선수의 자리도 중요하면 다음 선수가 조금(연쇄 1번 더)
+      if (hole.lvl === 1 && a && Math.hypot(t.X - ox, t.Y - oy) > 4 && (a.X < (carrier ? CX : BX) || restSet.has(bm))) holes.push({ X: ox, Y: oy, who: bm, lvl: 2 });
+    }
+    // 3) 간격 정리: 목표끼리 너무 붙으면(압박 근처 6m, 평소 8m) 서로 밀어냄 — 공 받으러 가는 선수·침투 중인 선수는 덜 움직임
+    const press = carrier ? clamp(1 - (nearestOpp(carrier)[1] - 1.5) / 6, 0, 1) : 0;
+    for (let i = 0; i < field.length; i++) for (let j = i + 1; j < field.length; j++) {
+      const A = field[i], Bm = field[j], ta = target.get(A), tb = target.get(Bm);
+      const near = carrier && Math.min(Math.hypot(ta.X - CX, ta.Y - CY), Math.hypot(tb.X - CX, tb.Y - CY)) < 15;
+      const minD = near ? 8 - 2 * press : 8;
+      const dx = tb.X - ta.X, dy = tb.Y - ta.Y, d = Math.hypot(dx, dy);
+      if (d >= minD || d < 0.01) continue;
+      const push = (minD - d) / 2, ux = dx / d, uy = dy / d;
+      const wa = moving(A) ? 0.2 : 1, wb = moving(Bm) ? 0.2 : 1, ws = wa + wb;
+      ta.X -= ux * push * 2 * wa / ws; ta.Y -= uy * push * 2 * wa / ws;
+      tb.X += ux * push * 2 * wb / ws; tb.Y += uy * push * 2 * wb / ws;
+      ta.Y = clamp(ta.Y, 2, 66); tb.Y = clamp(tb.Y, 2, 66);
+    }
+  }
   // ── 공 주변 지원: 공 가진 선수 둘레에 각도를 달리한 받을 자리 2~3곳(삼각형·사각형), 그 구역에서 상대보다 1명 더 ──
   // 공격 지역(66m+)에서는 침투 역할이 오버랩·언더랩·뒷공간 침투를 먼저 하고, 다가오는 지원은 그 밖의 선수가 맡음
   function supportBall(ti, team, target, carrier, CX, CY, offLine, restSet) {
@@ -697,7 +759,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       taken.add(bm);
       bm.sup = { X: sp.X, Y: sp.Y, c: carrier.idx, until: tick + 12 };
     }
-    for (const m of team) if (m.sup && m.sup.until > tick && !busy(m)) target.set(m, { X: m.sup.X, Y: m.sup.Y });
+    for (const m of team) if (m.sup && m.sup.until > tick && !busy(m)) { target.set(m, { X: m.sup.X, Y: m.sup.Y }); m.spot = { X: m.sup.X, Y: m.sup.Y }; }
     // 5) 공 쪽으로 이동: 반대편 가장 넓은 공격수 1명만 넓게 두고 나머지는 공 쪽으로 조금
     const shift = clamp(0.18 + (3 - inst.attWidth) * 0.05, 0.05, 0.35);
     let farW = null, fd = -1;
@@ -984,6 +1046,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
           }
         }
         supportBall(ti, team, target, carrier, CX, CY, offLine, restSet);
+        organize(ti, team, target, anchor, carrier, CX, CY, restSet, BX);
       }
       // ── 최종 목표 ──
       for (const e of team) {
@@ -1125,7 +1188,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     // 받는 순간 몸 방향: 공이 온 쪽을 보고, 판단력·퍼스트터치·기술이 좋으면 반쯤 열린 자세(공격 방향)로
     if (pass) {
       e.fx = pass.x0 - e.x; e.fy = pass.y0 - e.y; const fn = Math.hypot(e.fx, e.fy) || 1; e.fx /= fn; e.fy /= fn;
-      const open = clamp((e.n.decisions + e.n.firstTouch + e.n.technique) / 3 * 1.15 - 0.45 * backPress(e), 0, 0.85);
+      const dg = Math.abs(Math.atan2(Math.abs(e.y - pass.y0), Math.abs(e.x - pass.x0)));   // 옆·대각선에서 온 공은 반쯤 돌아선 채 받기 쉬움
+      const open = clamp((e.n.decisions + e.n.firstTouch + e.n.technique) / 3 * 1.15 - 0.45 * backPress(e) + (dg > 0.35 ? 0.15 : 0), 0, 0.9);
       faceTo(e, T[e.ti].dir, 0, open);
     }
     if (pass) {
@@ -1160,12 +1224,53 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     if (e.oneTouch) { e.cool = 2; e.oneTouch = false; }
     if (settle) e.cool = Math.max(1, e.cool - (tick - settle.t0) - 2);   // 첫 터치하며 이미 다음 동작을 보고 있었음
     e.action = null;
-    if (touch) firstTouch(e, inS);
+    if (touch) receivePlan(e, inS);
+  }
+
+  // 받기 전 판단: 받는 순간 다음 동작을 먼저 정하고 그에 맞게 받음
+  //  1 원터치 — 앞쪽 동료가 여유 있게 받을 수 있으면 받자마자 패스
+  //  2 세우기 — 급하지 않으면 발밑에 세움, 앞쪽 침투 선수가 아직 안 뛰면 뛰기 시작을 보고 넣어 줌
+  //  3 방향 터치 — 상대보다 먼저 닿는 앞 공간으로 치고 나가거나, 압박을 피해 다음 플레이 쪽으로 짧게
+  //  4 버티기 — 등지고 압박을 받으면 세운 채 몸으로 막고 가까운 동료에게 내줌
+  function receivePlan(e, inS) {
+    const ti = e.ti, opp = 1 - ti, X = lx(ti, e.x), Y = ly(ti, e.y);
+    let tP = 1e9; for (const o of teamOf(opp)) tP = Math.min(tP, reach(o, e.x, e.y, undefined, P.legR));
+    const skill = 0.4 * e.n.firstTouch + 0.3 * e.n.technique + 0.3 * e.n.decisions;
+    const o = decide(e);
+    const isPass = o.kind === 'pass' || o.kind === 'long' || o.kind === 'chip';
+    const rcv = m => ev('rcv', { team: ti, p: e.idx, m });
+    // 1 원터치: 앞으로 가는 패스가 확실하고(받는 쪽 여유·성공 예측) 받는 기술이 되면
+    if (isPass && o.prog > 3 && (o.gap ?? 1) > 0.5 && o.p > 0.72 && inS < 20 && rng.chance(clamp(skill * 1.3 - 0.25 + (tP < 1.2 ? 0.15 : 0) + (T[ti].inst.tempo - 3) * 0.05, 0.05, 0.85))) {
+      e.cool = 1; rcv(1); return;
+    }
+    // 4 버티기: 등 뒤에 상대가 붙어 곧 닿음
+    if (backPress(e) > 0.35 && tP < 1.1) { e.cool = Math.max(2, Math.min(e.cool, 4)); e.action = 'hold'; rcv(4); return; }
+    // 3 방향 터치: 앞 공간으로 치고 나가는 게 최선이거나, 압박이 곧 닿아 피해야 함
+    if (o.kind === 'dribble' || tP < 0.9) { rcv(3); firstTouch(e, inS, o.kind === 'dribble' ? o : null, tP < 0.9); return; }
+    // 2 세우기: 앞쪽 침투 선수에게 줄 길이 있는데 아직 안 뛰고 있으면 뛰는 걸 보고 넣어 줌
+    if (tP > 1.1) {
+      const offLine = secondLast(opp, ti);
+      let run = null, rb = 0;
+      for (const m of teamOf(ti)) {
+        if (m === e || m.isGk || m.runUntil > tick || !(isRunner(m) || lineIdx(m) === 2)) continue;
+        const MX = lx(ti, m.x), MY = ly(ti, m.y);
+        if (MX < X + 6 || MX < offLine - 14 || Math.hypot(MX - X, MY - Y) > 42) continue;
+        const RX = Math.min(offLine + 6, 100), lane = laneGap(ti, X, Y, RX, MY);
+        if (lane < 2.2) continue;
+        const sc = lane + m.n.offTheBall * 3 + (perceive(e, m) ? 2 : 0);
+        if (sc > rb) { rb = sc; run = m; }
+      }
+      if (run && rng.chance(0.35 + 0.4 * e.n.vision)) {
+        if (rng.chance(0.45 + 0.45 * run.n.offTheBall)) { run.runUntil = tick + 22; ev('move', { team: ti, p: run.idx, kind: 'channel' }); }
+        e.cool = clamp(Math.round(4 + 4 * (1 - e.n.decisions)), 3, 9);
+      }
+    }
+    rcv(2);
   }
 
   // 첫 터치: 공을 세우지 않고 다음 동작 쪽(앞·압박 반대·달리던 방향)으로 밀어 놓음
   // 방향 후보마다 "내가 그 공에 다시 닿는 시간 vs 상대가 닿는 시간"을 비교 → 다가오는 상대의 진행 방향 반대(역동작)가 유리해짐
-  function firstTouch(e, inS) {
+  function firstTouch(e, inS, plan = null, escape = false) {
     const ti = e.ti, dir = T[ti].dir;
     const sp = Math.hypot(e.vx, e.vy);
     const tq = 0.4 * e.n.firstTouch + 0.25 * e.n.technique + 0.2 * e.n.composure + 0.15 * e.n.agility;
@@ -1185,12 +1290,15 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const fwd = Math.cos(a);
       // 등지고 받은 상태에서 뒤로 돌아 나가는 터치는 기술이 필요
       const turnCost = Math.max(0, -(ux * e.fx + uy * e.fy)) * (0.6 - 0.4 * tq);
-      const sc = clamp(margin, -1.5, 2) + fwd * (0.35 + 0.25 * e.n.decisions) * (margin > 0.3 ? 1 : 0.3) - turnCost + rng.normal() * 0.35 * (1.1 - e.n.decisions);
+      // 다음 플레이 쪽: 치고 나갈 목표(드리블 판단 지점)와 같은 방향이면 가산
+      let aim = 0;
+      if (plan && plan.QX != null) { const gx = wx(ti, plan.QX) - e.x, gy = wy(ti, plan.QY) - e.y, gn = Math.hypot(gx, gy) || 1; aim = 0.6 * Math.max(0, (gx * ux + gy * uy) / gn); }
+      const sc = clamp(margin, -1.5, 2) + aim + fwd * (0.35 + 0.25 * e.n.decisions) * (margin > 0.3 ? 1 : 0.3) - turnCost + rng.normal() * 0.35 * (1.1 - e.n.decisions);
       if (!best || sc > best.sc) best = { sc, ux, uy, margin, a };
     }
     if (!best) return;
     // 길이: 여유가 많으면 크게 치고 나감, 붙어 있으면 짧게 / 달리는 중이면 그 속도만큼 앞으로
-    let Lt = clamp(0.9 + 0.9 * best.margin, 0.7, 3.5) + sp * 0.35;
+    let Lt = escape ? clamp(0.6 + 0.5 * best.margin, 0.5, 1.6) + sp * 0.2 : clamp(1.5 + 0.8 * best.margin, 1.5, 4) + sp * 0.3;
     // 오차: 받는 능력·압박·들어온 공 속도 → 방향이 틀어지고 길게(무겁게) 흐름
     const sig = (1.25 - tq) * (0.1 + 0.3 * pressure + Math.max(0, inS - 12) * 0.015);
     const ang = Math.atan2(best.uy, best.ux) + rng.normal() * sig;

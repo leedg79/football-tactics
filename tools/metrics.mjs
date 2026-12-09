@@ -21,6 +21,7 @@ function measure(log, ti) {
   const m = { goals: log.score[ti], shots: st.shots, onTarget: st.onTarget, xg: st.xg, passes: st.passes, passAcc: st.passAcc, distance: st.distance, offsides: st.offsides, tackles: st.tackles, possession: st.possession };
   // 패스 방향(각도 ±45°), 롱패스, 받은 패스 비중
   let fwd = 0, side = 0, back = 0, n = 0, long = 0, longOk = 0, progOk = 0;
+  const plen = [[0, 0], [0, 0], [0, 0]];   // 수비 진영 / 중원 / 공격 진영 (성공 패스 길이 합, 수)
   const rec = {}, pairs = {}; let recTot = 0;
   for (const e of log.events) {
     if (e.type !== 'pass' || e.team !== ti || e.cross) continue;
@@ -29,18 +30,21 @@ function measure(log, ti) {
     n++; if (ang < 45) fwd++; else if (ang <= 135) side++; else back++;
     if (e.long) { long++; if (e.ok) longOk++; }
     if (e.ok && e.prog >= 10) progOk++;
+    if (e.ok) { const z = x1 < 35 ? 0 : x1 < 70 ? 1 : 2; plen[z][0] += Math.hypot(x2 - x1, y2 - y1); plen[z][1]++; }
     if (e.ok && e.r >= 0 && log.roster[e.r]?.team === ti) {
       rec[e.r] = (rec[e.r] || 0) + 1; recTot++;
       const k = e.p < e.r ? `${e.p}-${e.r}` : `${e.r}-${e.p}`; pairs[k] = (pairs[k] || 0) + 1;
     }
   }
-  Object.assign(m, { fwdPct: fwd / n * 100, sidePct: side / n * 100, backPct: back / n * 100, longPasses: long, longOk, progPasses: progOk });
+  const pl = z => plen[z][1] ? plen[z][0] / plen[z][1] : null;
+  Object.assign(m, { plDef: pl(0), plMid: pl(1), plAtt: pl(2), plAll: (plen[0][0] + plen[1][0] + plen[2][0]) / (plen[0][1] + plen[1][1] + plen[2][1] || 1), fwdPct: fwd / n * 100, sidePct: side / n * 100, backPct: back / n * 100, longPasses: long, longOk, progPasses: progOk });
   const pm = log.roster.filter(r => r.team === ti && PLAYMAKER.includes(ROLES[r.role]?.name)).map(r => r.idx);
   const recSorted = Object.entries(rec).sort((a, b) => b[1] - a[1]);
   m.playmakerShare = pm.length ? pm.reduce((s, i) => s + (rec[i] || 0), 0) / pm.length / recTot * 100 : null;
   m.topReceiverShare = recSorted.length ? recSorted[0][1] / recTot * 100 : 0;
   m.top3PairShare = Object.values(pairs).sort((a, b) => b - a).slice(0, 3).reduce((s, v) => s + v, 0) / (recTot || 1) * 100;
   // 프레임: 공격 지역·박스 진입, 공 없는 선수 속도, 센터백 높이
+  let s10 = 0, s15 = 0, zPlus = 0, zN = 0, wA = 0, lA = 0, nA = 0, wD = 0, lD = 0, nD = 0;
   let entries3 = 0, entriesBox = 0, prevX = 0, prevBox = false, last = -1, runF = 0, offF = 0, cbSum = 0, cbN = 0, sprintMoves = 0;
   const S = log.frameStride, F = log.frames, dt = log.frameEvery / 10;
   const my = i => (ti === 0 ? i < 11 : i >= 11);
@@ -49,6 +53,15 @@ function measure(log, ti) {
     const tick = f * log.frameEvery;
     const [bx, by] = toLocal(log, ti, tick, F[o + 44] / 10, F[o + 45] / 10);
     const inBox = bx > 88.5 && Math.abs(by - 34) < 20.16;
+    // 팀 폭·길이(필드 선수)
+    { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let i = 0; i < 22; i++) { if (!my(i) || log.roster[i].pos === 'GK') continue; const px = F[o + i * 2] / 10, py = F[o + i * 2 + 1] / 10; x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); }
+      if (last === ti) { wA += y1 - y0; lA += x1 - x0; nA++; } else if (last >= 0) { wD += y1 - y0; lD += x1 - x0; nD++; } }
+    // 공 가진 선수 주변 지원·구역 수적 차이(반경 15m, 공 가진 선수 포함)
+    if (ow >= 0 && my(ow)) {
+      const ox = F[o + ow * 2] / 10, oy = F[o + ow * 2 + 1] / 10; let a = 1, b = 0;
+      for (let i = 0; i < 22; i++) { if (i === ow || log.roster[i].pos === 'GK') continue; const d = Math.hypot(F[o + i * 2] / 10 - ox, F[o + i * 2 + 1] / 10 - oy); if (my(i)) { if (d < 10) s10++; if (d < 15) { s15++; a++; } } else if (d < 15) b++; }
+      zN++; if (a > b) zPlus++;
+    }
     if (last === ti) {
       if (bx >= 70 && prevX < 70) entries3++;
       if (inBox && !prevBox) entriesBox++;
@@ -61,7 +74,7 @@ function measure(log, ti) {
     }
     prevX = last === ti ? bx : 0; prevBox = last === ti && inBox;
   }
-  Object.assign(m, { entries3, entriesBox, runPct: runF / (offF || 1) * 100, cbHeight: cbN ? cbSum / cbN : null });
+  Object.assign(m, { sup10: s10 / (zN || 1), sup15: s15 / (zN || 1), zonePlus: zPlus / (zN || 1) * 100, widthAtt: wA / (nA || 1), lenAtt: lA / (nA || 1), widthDef: wD / (nD || 1), lenDef: lD / (nD || 1), entries3, entriesBox, runPct: runF / (offF || 1) * 100, cbHeight: cbN ? cbSum / cbN : null });
   return m;
 }
 
@@ -94,9 +107,9 @@ function run() {
 const LABEL = {
   goals: '골', shots: '슈팅', onTarget: '유효 슈팅', xg: 'xG', progPasses: '전진 패스(10m+ 성공)', entries3: '공격 지역(70m+) 진입', entriesBox: '박스 진입',
   passes: '패스', passAcc: '패스 성공률%', longPasses: '롱패스', longOk: '롱패스 성공', fwdPct: '앞 패스%', sidePct: '옆 패스%', backPct: '뒤 패스%',
-  possession: '점유%', distance: '이동 거리km', runPct: '공 없는 선수 달리기%', cbHeight: '센터백 높이(공 60m+)', playmakerShare: '플레이메이커 받은 패스%', topReceiverShare: '최다 수신 선수%', top3PairShare: '상위 3쌍 비중%', offsides: '오프사이드', tackles: '태클',
+  possession: '점유%', plAll: '패스 길이(성공) m', plDef: '패스 길이 수비 진영', plMid: '패스 길이 중원', plAtt: '패스 길이 공격 진영', sup10: '공 주변 10m 동료', sup15: '공 주변 15m 동료', zonePlus: '공 구역 수적 우위%', widthAtt: '팀 폭(소유)', lenAtt: '팀 길이(소유)', widthDef: '팀 폭(비소유)', lenDef: '팀 길이(비소유)', distance: '이동 거리km', runPct: '공 없는 선수 달리기%', cbHeight: '센터백 높이(공 60m+)', playmakerShare: '플레이메이커 받은 패스%', topReceiverShare: '최다 수신 선수%', top3PairShare: '상위 3쌍 비중%', offsides: '오프사이드', tackles: '태클',
 };
-const ORDER = ['progPasses', 'entries3', 'entriesBox', 'shots', 'onTarget', 'goals', 'xg', 'passes', 'passAcc', 'longPasses', 'longOk', 'fwdPct', 'sidePct', 'backPct', 'possession', 'distance', 'runPct', 'cbHeight', 'playmakerShare', 'topReceiverShare', 'top3PairShare', 'offsides', 'tackles'];
+const ORDER = ['progPasses', 'entries3', 'entriesBox', 'shots', 'onTarget', 'goals', 'xg', 'passes', 'passAcc', 'longPasses', 'longOk', 'fwdPct', 'sidePct', 'backPct', 'possession', 'plAll', 'plDef', 'plMid', 'plAtt', 'sup10', 'sup15', 'zonePlus', 'widthAtt', 'lenAtt', 'widthDef', 'lenDef', 'distance', 'runPct', 'cbHeight', 'playmakerShare', 'topReceiverShare', 'top3PairShare', 'offsides', 'tackles'];
 const fmt = v => v == null ? '-' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
 
 const res = run();

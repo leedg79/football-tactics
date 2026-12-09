@@ -158,12 +158,20 @@ export function fmtClock(sec) {
 }
 
 // 타임라인 끌기: 누른 채 좌우로 움직이면 그 시점으로 이동
-export function attachScrub(el, rp, nFrames, onSeek) {
+// 손가락을 막대에서 위아래로 40px 넘게 떼고 움직이면 정밀 모드(이동량 1/5)
+export function attachScrub(el, rp, nFrames, onSeek, onFine) {
   if (!el || !rp) return;
-  let down = false;
-  const at = ev => { const r = el.getBoundingClientRect(); const f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * (nFrames - 1); rp.seek(f); onSeek && onSeek(f); };
-  el.addEventListener('pointerdown', ev => { down = true; try { el.setPointerCapture(ev.pointerId); } catch {} at(ev); });
+  let down = false, y0 = 0, fine = false, ax = 0, af = 0;
+  const W = () => el.getBoundingClientRect();
+  const go = f => { f = Math.max(0, Math.min(nFrames - 1, f)); rp.seek(f); onSeek && onSeek(f); return f; };
+  const at = ev => {
+    const r = W(), isFine = Math.abs(ev.clientY - y0) > 40;
+    if (isFine !== fine) { fine = isFine; ax = ev.clientX; af = rp.frame; onFine && onFine(fine); }
+    if (fine) go(af + (ev.clientX - ax) / r.width * (nFrames - 1) * 0.2);
+    else go((ev.clientX - r.left) / r.width * (nFrames - 1));
+  };
+  el.addEventListener('pointerdown', ev => { down = true; fine = false; y0 = ev.clientY; try { el.setPointerCapture(ev.pointerId); } catch {} at(ev); });
   el.addEventListener('pointermove', ev => { if (down) at(ev); });
-  const up = ev => { down = false; try { el.releasePointerCapture(ev.pointerId); } catch {} };
+  const up = ev => { down = false; if (fine) { fine = false; onFine && onFine(false); } try { el.releasePointerCapture(ev.pointerId); } catch {} };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }

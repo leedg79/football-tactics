@@ -5,7 +5,7 @@ import { esc, I } from '../dom.js';
 import { matchesDB } from '../../save/store.js';
 import { teamStats, playerStats, tacticalCheck, passNetwork, shotList, passArrows, smoothHeat, controlGrid, controlSummary } from '../../analysis/stats.js';
 import { createReplay, attachScrub } from '../../replay/renderer.js';
-import { fmtClock } from './match.js';
+import { fmtClock, scrubBar } from './match.js';
 import { tacticMetrics } from '../../tactics/resolve.js';
 import { ROLES } from '../../data/roles.js';
 
@@ -69,7 +69,7 @@ function statBars(log) {
   const [a, b] = S;
   return `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px">
     <div>${row('점유율', a.possession + '%', b.possession + '%', a.possession, b.possession)}${row('슈팅 (유효)', `${a.shots} (${a.onTarget})`, `${b.shots} (${b.onTarget})`, a.shots, b.shots)}${row('기대 득점 xG', a.xg.toFixed(2), b.xg.toFixed(2), a.xg, b.xg)}
-      ${row('패스 (성공률)', `${a.passes} (${a.passAcc}%)`, `${b.passes} (${b.passAcc}%)`, a.passes, b.passes)}${row('전진 패스', a.progPasses, b.progPasses)}${row('크로스 (성공)', `${a.crosses} (${a.crossOk})`, `${b.crosses} (${b.crossOk})`, a.crosses, b.crosses)}${row('원투·3자 움직임 (연결)', `${a.combos} (${a.combosOk})`, `${b.combos} (${b.combosOk})`, a.combos, b.combos)}${row('오버랩·언더랩 (연결)', `${a.overlaps} (${a.overlapsOk})`, `${b.overlaps} (${b.overlapsOk})`, a.overlaps, b.overlaps)}${row('롱패스 (성공)', `${a.longPasses} (${a.longOk})`, `${b.longPasses} (${b.longOk})`, a.longPasses, b.longPasses)}${row('끌어모은 뒤 탈압박 (연결)', `${a.draws} (${a.drawsOk})`, `${b.draws} (${b.drawsOk})`, a.draws, b.draws)}${row('더미런 · 자리 바꾸기', `${a.decoys} · ${a.rotations}`, `${b.decoys} · ${b.rotations}`, a.decoys + a.rotations, b.decoys + b.rotations)}</div>
+      ${row('패스 (성공률)', `${a.passes} (${a.passAcc}%)`, `${b.passes} (${b.passAcc}%)`, a.passes, b.passes)}${row('전진 패스', a.progPasses, b.progPasses)}${row('크로스 (성공)', `${a.crosses} (${a.crossOk})`, `${b.crosses} (${b.crossOk})`, a.crosses, b.crosses)}${row('원투·3자 움직임 (연결)', `${a.combos} (${a.combosOk})`, `${b.combos} (${b.combosOk})`, a.combos, b.combos)}${row('오버랩·언더랩 (연결)', `${a.overlaps} (${a.overlapsOk})`, `${b.overlaps} (${b.overlapsOk})`, a.overlaps, b.overlaps)}${row('수비 사이 침투', a.channels || 0, b.channels || 0)}${row('롱패스 (성공)', `${a.longPasses} (${a.longOk})`, `${b.longPasses} (${b.longOk})`, a.longPasses, b.longPasses)}${row('끌어모은 뒤 탈압박 (연결)', `${a.draws} (${a.drawsOk})`, `${b.draws} (${b.drawsOk})`, a.draws, b.draws)}${row('더미런 · 자리 바꾸기', `${a.decoys} · ${a.rotations}`, `${b.decoys} · ${b.rotations}`, a.decoys + a.rotations, b.decoys + b.rotations)}</div>
     <div>${row('태클 (성공)', `${a.tackles} (${a.tacklesWon})`, `${b.tackles} (${b.tacklesWon})`, a.tacklesWon, b.tacklesWon)}${row('가로채기', a.interceptions, b.interceptions)}${row('선방', a.saves, b.saves)}
       ${row('파울', a.fouls, b.fouls)}${row('코너킥', a.corners, b.corners)}${row('오프사이드', a.offsides, b.offsides)}${row('뛴 거리 km', a.distance, b.distance)}</div></div>`;
 }
@@ -255,12 +255,10 @@ function controlOverlay(log) {
 }
 
 // ── 리플레이 ──
-const RP_SPEEDS = [0.5, 1, 2, 4, 8, 16];
+const RP_SPEEDS = [1, 2, 4, 8, 16];
 function replayBar(app, log) {
-  const marks = log.events.filter(e => e.type === 'goal' || e.type === 'shot').map(e => `<span class="mk" style="left:${e.t / log.ticks * 100}%;background:${e.type === 'goal' ? 'var(--yel)' : e.team ? '#ff9b9b' : '#c9bcff'};${e.type === 'goal' ? 'height:16px;top:2px;width:4px' : 'opacity:.7'}"></span>`).join('');
-  return `<div style="flex:none;display:flex;align-items:center;gap:6px"><button class="btn icon" id="rpp" data-a="rpp" aria-label="재생">${I.play}</button><span id="rclock" class="num" style="width:44px;font-size:13px">0'</span>
-    <div class="timeline" id="tl" style="flex:1">${marks}<span class="pos" id="tlpos" style="left:0"></span></div>
-    <label class="sl big" style="width:170px;flex:none"><span class="nm">속도</span><input type="range" id="rspd" min="0" max="${RP_SPEEDS.length - 1}" step="1" value="${Math.max(0, RP_SPEEDS.indexOf(app.ui.rpSpeed || 2))}" aria-label="재생 속도"><b id="rspdv">${app.ui.rpSpeed || 2}×</b></label></div>`;
+  return `<div style="flex:none;display:flex;align-items:center;gap:6px"><button class="btn icon" id="rpp" data-a="rpp" aria-label="재생">${I.play}</button><div style="flex:1;min-width:0">${scrubBar(log, app.ui.rpFrame || 0, 'r')}</div>
+    <div class="seg" style="width:170px;flex:none">${RP_SPEEDS.map(s => `<button class="${(app.ui.rpSpeed || 2) === s ? 'on' : ''}" data-a="rspeed" data-s="${s}">${s}×</button>`).join('')}</div></div>`;
 }
 function replayView(app, log) {
   const hl = log.events.filter(e => e.type === 'goal' || (e.type === 'shot' && e.xg > 0.15)).map(e => `<button class="btn sm" data-a="jump" data-f="${Math.max(0, Math.floor(e.t / log.frameEvery) - 75)}" style="justify-content:flex-start;width:100%">${fmtClock(log, e.t / log.frameEvery)} ${e.type === 'goal' ? '⚽ 골' : '슈팅'} · <span class="ell">${esc(log.roster[e.p].name)}</span></button>`).join('');
@@ -323,13 +321,18 @@ export function after(app, root) {
     rp = createReplay(cv, log, {
       start: app.ui.rpFrame || 0, speed: app.ui.rpSpeed || 2, scale: () => app.scale || 1,
       overlay: ctrl ? controlOverlay(log) : null,
-      onFrame: f => { app.ui.rpFrame = f; const p = root.querySelector('#tlpos'); if (p) p.style.left = (f / log.nFrames * 100) + '%'; const c = root.querySelector('#rclock'); if (c) c.textContent = fmtClock(log, f); },
+      onFrame: f => rSync(app, root, log, f),
       onState: pl => { const b = root.querySelector('#rpp'); if (b) b.innerHTML = pl ? I.pause : I.play; },
     });
-    attachScrub(root.querySelector('#tl'), rp, log.nFrames, f => { app.ui.rpFrame = f; const p = root.querySelector('#tlpos'); if (p) p.style.left = (f / log.nFrames * 100) + '%'; });
-    const sp = root.querySelector('#rspd');
-    if (sp) sp.addEventListener('input', () => { const v = RP_SPEEDS[+sp.value]; app.ui.rpSpeed = v; rp && rp.setSpeed(v); const b = root.querySelector('#rspdv'); if (b) b.textContent = v + '×'; });
+    const rtl = root.querySelector('#rtl');
+    attachScrub(rtl, rp, log.nFrames, f => rSync(app, root, log, f), fine => rtl.classList.toggle('fine', fine));
   }
+}
+
+function rSync(app, root, log, f) {
+  app.ui.rpFrame = f;
+  const p = root.querySelector('#rtlpos'); if (p) p.style.left = (f / log.nFrames * 100) + '%';
+  const c = root.querySelector('#rtltime'); if (c) c.textContent = fmtClock(log, f);
 }
 
 export const actions = {
@@ -340,6 +343,7 @@ export const actions = {
   setUiSel(app, ds) { app.ui[ds.k2] = ds.value; app.render(); },
   hmWho(app, ds) { app.ui.hmWho = ds.value; app.render(); },
   rpp() { rp && rp.toggle(); },
+  step(app, ds) { if (!rp) return; rp.pause(); const log = app.reportLog.log, f = Math.max(0, Math.min(log.nFrames - 1, rp.frame + (+ds.s) * 10 / log.frameEvery)); rp.seek(f); rSync(app, app.root, log, f); },
   rpCtrl(app) { app.ui.rpCtrl = !app.ui.rpCtrl; app.render(); },
   rspeed(app, ds) { app.ui.rpSpeed = +ds.s; rp && rp.setSpeed(+ds.s); app.root.querySelectorAll('[data-a="rspeed"]').forEach(b => b.classList.toggle('on', b.dataset.s === ds.s)); },
   jump(app, ds) { if (rp) { rp.seek(+ds.f); rp.play(); } },

@@ -53,7 +53,7 @@ export function teamStats(log) {
       case 'corner': s.corners++; break;
       case 'offside': s.offsides++; break;
       case 'save': s.saves++; break;
-      case 'move': { const k = e.kind; if (k === 'onetwo' || k === 'thirdman' || k === 'relay') s.combos++; else if (k === 'overlap' || k === 'underlap') s.overlaps++; else if (k === 'draw') s.draws++; else if (k === 'decoy') s.decoys++; else if (k === 'rotate') s.rotations++; break; }
+      case 'move': { const k = e.kind; if (k === 'onetwo' || k === 'thirdman' || k === 'relay') s.combos++; else if (k === 'overlap' || k === 'underlap') s.overlaps++; else if (k === 'draw') s.draws++; else if (k === 'decoy') s.decoys++; else if (k === 'rotate') s.rotations++; else if (k === 'channel') s.channels = (s.channels || 0) + 1; break; }
       case 'moveOk': { const k = e.kind; if (k === 'onetwo' || k === 'thirdman' || k === 'relay') s.combosOk++; else if (k === 'overlap' || k === 'underlap') s.overlapsOk++; else if (k === 'draw') s.drawsOk++; break; }
     }
   }

@@ -1,4 +1,5 @@
 // 앱 셸 — 상태, 화면 전환, 저장
+import { migratePlayer } from './data/attributes.js';
 import { makeTeam, mirrorTeam } from './data/generator.js';
 import { makeTactic, fillDuties } from './tactics/resolve.js';
 import { aiTactic } from './ai/manager.js';
@@ -15,17 +16,17 @@ const SCREENS = { home: Home, squad: Squad, profile: Profile, tactics: Tactics, 
 const RAIL = [['home', '홈', I.home], ['squad', '선수단', I.squad], ['tactics', '전술', I.tac], ['match', '경기', I.match], ['records', '기록', I.data]];
 
 function newState() {
-  const our = makeTeam({ name: '우리 팀', short: 'OUR', seed: Math.floor(Math.random() * 1e6), ovr: 90, line: 'bal', kit: '#f1f5fb', kitText: '#101b2e' });
+  const our = makeTeam({ name: '우리 팀', short: 'OUR', seed: Math.floor(Math.random() * 1e6), ovr: 75, line: 'bal', kit: '#e6e9e8', kitText: '#202a31' });
   const A = fillDuties(makeTactic(our, '4-3-3 원볼란치'));
   our.tactics = { A: { ...A, name: 'A 기본' }, B: { ...JSON.parse(JSON.stringify(A)), name: 'B 리드 시' }, C: { ...JSON.parse(JSON.stringify(A)), name: 'C 추격 시' } };
   our.active = 'A';
   delete our.tactic;
-  const oppCfg = { name: '상대 팀', ovr: 90, line: 'bal', style: 'none', seed: Math.floor(Math.random() * 1e6), foreignRate: 0.4, mirror: false };
-  return { v: 1, our, oppCfg, opp: buildOpp(our, oppCfg), history: [] };
+  const oppCfg = { name: '상대 팀', ovr: 75, line: 'bal', style: 'none', seed: Math.floor(Math.random() * 1e6), foreignRate: 0.4, mirror: false };
+  return { v: 1, attrScale: 100, our, oppCfg, opp: buildOpp(our, oppCfg), history: [] };
 }
 
 export function buildOpp(our, cfg) {
-  const t = cfg.mirror ? mirrorTeam({ ...our, tactic: undefined }, `${our.name} (거울)`) : makeTeam({ name: cfg.name, short: 'OPP', seed: cfg.seed, ovr: cfg.ovr, line: cfg.line, style: cfg.style, foreignRate: cfg.foreignRate, kit: '#ff6b6b', kitText: '#2a0a0a' });
+  const t = cfg.mirror ? mirrorTeam({ ...our, tactic: undefined }, `${our.name} (거울)`) : makeTeam({ name: cfg.name, short: 'OPP', seed: cfg.seed, ovr: cfg.ovr, line: cfg.line, style: cfg.style, foreignRate: cfg.foreignRate, kit: '#dc8784', kitText: '#321f22' });
   if (cfg.mirror) { t.teamColor = { line: cfg.line, style: cfg.style }; delete t.tactics; delete t.active; }
   t.tactic = aiTactic(t, cfg.seed % 1000);
   return t;
@@ -114,6 +115,14 @@ export function boot() {
   app.root = document.getElementById('stage');
   app.state = loadState();
   if (!app.state || app.state.v !== 1) { app.state = newState(); app.save(); }
+  if (app.state.attrScale !== 100) {
+    for (const team of [app.state.our,app.state.opp].filter(Boolean)) {
+      if(team.players.some(p=>p.attrScale!==100)) team.ovr=Math.round((team.ovr??90)/1.2);
+      team.players.forEach(migratePlayer);
+    }
+    app.state.oppCfg.ovr=Math.round(app.state.oppCfg.ovr/1.2);
+    app.state.attrScale=100; app.save();
+  }
   if (!app.state.opp?.tactic) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
   scaleStage();
   window.addEventListener('resize', onResize);

@@ -29,6 +29,22 @@ function scoreAt(log, frame) {
   return s;
 }
 
+// Current replay position only; never show future events.
+export function liveStats(log, frame) {
+  const tick=frame*log.frameEvery, S=[0,1].map(()=>({shots:0,target:0,xg:0,passes:0,ok:0,fouls:0,corners:0,saves:0,poss:0}));
+  for(const e of log.events){if(e.t>tick)break;const x=S[e.team];if(!x)continue;
+    if(e.type==='shot'){x.shots++;x.xg+=e.xg||0;if(['goal','saved'].includes(e.outcome))x.target++;}
+    if(e.type==='pass'){x.passes++;if(e.ok)x.ok++;}if(e.type==='foul')x.fouls++;if(e.type==='corner')x.corners++;if(e.type==='save')x.saves++;
+  }
+  const counts=[0,0];let last=-1;
+  if(log.frames)for(let f=0;f<=Math.min(log.nFrames-1,Math.floor(frame));f++){const owner=log.frames[f*log.frameStride+47];if(owner>=0&&owner<22)last=owner<11?0:1;if(last>=0)counts[last]++;}
+  const total=counts[0]+counts[1];S[0].poss=total?Math.round(100*counts[0]/total):50;S[1].poss=100-S[0].poss;
+  return S;
+}
+function liveStatsHTML(log,frame){
+ const s=liveStats(log,frame);return [['poss','점유율','%'],['shots','슈팅',''],['target','유효 슈팅',''],['xg','xG',''],['passes','패스',''],['ok','패스 성공',''],['corners','코너킥',''],['fouls','파울',''],['saves','선방','']].map(([k,l,u])=>{const a=s[0][k],b=s[1][k],v=a+b?100*a/(a+b):50;const fmt=x=>(k==='xg'?x.toFixed(2):x)+u;return `<div class="live-stat"><div><b>${fmt(a)}</b><span>${l}</span><b>${fmt(b)}</b></div><div class="live-meter"><i style="width:${v}%"></i></div></div>`}).join('');
+}
+
 function feed(log, frame) {
   const tick = frame * log.frameEvery, R = log.roster;
   const items = [];
@@ -60,7 +76,7 @@ export function render(app) {
         <div class="num" style="font-size:28px;font-weight:700;color:var(--yel)">VS</div>
         <div style="text-align:center;width:220px"><div class="lbl">원정 · AI 감독</div><div class="ell" style="font-size:18px;font-weight:700">${esc(opp.name)}</div><div class="lbl">${TEAM_LINES[opp.teamColor.line]}${opp.teamColor.style !== 'none' ? ' · ' + TEAM_STYLES[opp.teamColor.style] : ''} · ${esc(opp.tactic.formation)}</div></div>
       </div>
-      ${phase === 'sim' ? `<div style="width:360px;display:flex;flex-direction:column;gap:6px;align-items:center"><span class="lbl">경기 계산 중…</span><span class="meter" style="width:100%;height:8px"><span id="simbar" style="width:${Math.round((ui.simProgress || 0) * 100)}%;height:8px;background:linear-gradient(90deg,#2563d9,#5b9dff)"></span></span></div>`
+      ${phase === 'sim' ? `<div style="width:360px;display:flex;flex-direction:column;gap:6px;align-items:center"><span class="lbl">경기 계산 중…</span><span class="meter" style="width:100%;height:8px"><span id="simbar" style="width:${Math.round((ui.simProgress || 0) * 100)}%;height:8px;background:linear-gradient(90deg,#3c646d,#b3a5f1)"></span></span></div>`
       : `<div style="display:flex;gap:10px"><button class="btn" data-a="nav" data-to="tactics">전술 확인</button><button class="btn" data-a="nav" data-to="home">상대 설정</button><button class="btn gold" data-a="kick" style="height:36px;padding:0 22px">킥오프${I.next}</button></div>
         <span class="lbl">경기는 먼저 끝까지 계산한 뒤 2D로 재생함 · 같은 기록으로 리플레이·스탯·히트맵·패스맵을 만듦</span>`}
     </div>`;
@@ -68,17 +84,15 @@ export function render(app) {
   }
   // 중계
   const log = app.matchLog;
-  const sc = scoreAt(log, 0);
-  const right = `<div style="flex:none;width:236px;display:flex;flex-direction:column;gap:6px">
-    <div class="card" style="padding:8px 10px;display:flex;flex-direction:column;gap:4px">
-      <div style="display:flex;align-items:center;gap:6px"><span class="ell" style="flex:1;font-size:12px;font-weight:700;text-align:right">${esc(log.teams[0].name)}</span><b id="score" class="num" style="font-size:24px;color:var(--yel);white-space:nowrap">${sc[0]} - ${sc[1]}</b><span class="ell" style="flex:1;font-size:12px;font-weight:700">${esc(log.teams[1].name)}</span></div>
-      <div style="display:flex;justify-content:center;gap:8px" class="lbl"><span id="clock" class="num" style="font-size:14px;color:#fff">0'</span>${ui.calcMs ? `<span class="num" title="경기 계산에 걸린 시간">계산 ${(ui.calcMs / 1000).toFixed(1)}초</span>` : ''}</div></div>
-    <div class="card scroll ev-list" id="feed" style="flex:1;min-height:0;padding:4px"></div>
+  const f=ui.liveFrame||0,sc=scoreAt(log,f);
+  const scoreboard=`<div class="card match-score"><div><b>${esc(log.teams[0].name)}</b><span class="lbl">${esc(app.live?.tactic.formation||log.teams[0].formation)}</span></div><div class="score-center"><span id="clock" class="lbl">${fmtClock(log,f)}</span><b id="score" class="num">${sc[0]} - ${sc[1]}</b></div><div><b>${esc(log.teams[1].name)}</b><span class="lbl">${esc(log.teams[1].formation)}</span></div></div>`;
+  const right = `<div class="match-events">
+    <div class="card match-feed"><div class="board-heading"><b>이벤트 로그</b></div><div class="scroll ev-list" id="feed">${feed(log,f)}</div></div>
     <div class="seg">${SPEEDS.map(s => `<button class="${(ui.speed || 16) === s ? 'on' : ''}" data-a="speed" data-s="${s}">${s}×</button>`).join('')}</div>
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
     <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>전술·지시</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
     ${app.live && app.live.shouts.length ? `<span class="lbl ell yel">지시: ${app.live.shouts.map(k => SHOUTS[k].label).join(' · ')}</span>` : ''}</div>`;
-  return topbar(app, '경기', `${esc(app.live?.tactic.formation || log.teams[0].formation)} vs ${esc(log.teams[1].formation)}`) + `<div class="content"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas>${scrubBar(log, ui.liveFrame || 0, 'm')}</div>${right}</div>` + livePanel(app) + tacMenuSheet(app);
+  return topbar(app, '경기', '실시간 경기 분석') + `<div class="match-workspace">${scoreboard}<div class="match-grid"><section class="card match-stats"><div class="board-heading"><b>주요 지표</b></div><div id="liveStats">${liveStatsHTML(log,f)}</div></section><section class="card match-pitch"><div class="board-heading"><b>실시간 전술판</b><span class="lbl">2D</span></div><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></section>${right}</div>${scrubBar(log,f,'m')}</div>`+livePanel(app)+tacMenuSheet(app);
 }
 
 export function after(app, root) {
@@ -97,7 +111,7 @@ export function after(app, root) {
       const s = scoreAt(log, f);
       const el = root.querySelector('#score'); if (el) el.textContent = `${s[0]} - ${s[1]}`;
       const ck = root.querySelector('#clock'); if (ck) ck.textContent = fmtClock(log, f);
-      const fd = root.querySelector('#feed'); if (fd && sec % 2 === 0) fd.innerHTML = feed(log, f);
+      const fd = root.querySelector('#feed'); if (fd && sec % 2 === 0) fd.innerHTML = feed(log, f); const ls=root.querySelector('#liveStats');if(ls)ls.innerHTML=liveStatsHTML(log,f);
     },
     onEnd: () => { app.ui.matchPhase = 'done'; const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, log.nFrames - 1); const b = root.querySelector('[data-a="report"]'); if (b) b.classList.add('gold'); },
     onState: playing => { const b = root.querySelector('#pp'); if (b) b.innerHTML = playing ? `${I.pause}일시정지` : `${I.play}재생`; },
@@ -114,7 +128,7 @@ function syncTo(app, root, log, f) {
   app.ui.liveFrame = f; lastSync();
   const s = scoreAt(log, f), el = root.querySelector('#score'); if (el) el.textContent = `${s[0]} - ${s[1]}`;
   const ck = root.querySelector('#clock'); if (ck) ck.textContent = fmtClock(log, f);
-  const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, f);
+  const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, f); const ls=root.querySelector('#liveStats');if(ls)ls.innerHTML=liveStatsHTML(log,f);
   const tp = root.querySelector('#mtlpos'); if (tp) tp.style.left = (f / log.nFrames * 100) + '%';
   const tt = root.querySelector('#mtltime'); if (tt) tt.textContent = fmtClock(log, f);
 }

@@ -22,32 +22,21 @@ function vpitch(app, w, h, { dim = false } = {}) {
     <div class="ln" style="left:21%;right:21%;top:5px;height:${Math.round(h * 0.14)}px;border-top:0"></div><div class="ln" style="left:21%;right:21%;bottom:5px;height:${Math.round(h * 0.14)}px;border-bottom:0"></div>
     <div class="ln" style="left:36%;right:36%;top:5px;height:${Math.round(h * 0.05)}px;border-top:0"></div><div class="ln" style="left:36%;right:36%;bottom:5px;height:${Math.round(h * 0.05)}px;border-bottom:0"></div>`;
   slots.forEach((sl, i) => {
-    const p = posPct(sl.x, sl.y), pl = ps[i];
+    const q = pp.pos[i][app.ui.boardMode || "base"] || sl; const p = posPct(q.x, q.y), pl = ps[i];
     const cls = ['tok', 'pl', sl.pos === 'GK' ? 'gk' : '', app.ui.sel === i ? 'sel' : '', dim && app.ui.sel !== i ? 'dimmed' : ''].join(' ');
-    s += `<button class="${cls}" style="left:${p.l}%;top:${p.t}%" data-a="slot" data-i="${i}" aria-label="${esc(sl.pos)} ${esc(shortName(pl))}">${pl.number}${warn.has(i) ? '<span class="warn">!</span>' : ''}${t.free[i] ? '<span class="cap" style="background:#5b9dff;color:#fff">F</span>' : ''}</button>`;
+    s += `<button class="${cls}" style="left:${p.l}%;top:${p.t}%" data-a="slot" data-i="${i}" aria-label="${esc(sl.pos)} ${esc(shortName(pl))}">${pl.number}<span class="pitch-pos">${esc(sl.pos)}</span>${warn.has(i) ? '<span class="warn">!</span>' : ''}${t.free[i] ? '<span class="cap" style="background:#b3a5f1;color:#fff">F</span>' : ''}</button>`;
   });
   return s + '</div>';
 }
 
 function phaseCards(app) {
-  const t = app.tactic, ps = players(app), pp = phasePositions(t, ps);
-  const outf = (mode) => pp.pos.filter((p, i) => pp.slots[i].pos !== 'GK').map(p => p[mode]);
-  const rowsName = (pts) => { const xs = [...pts].sort((a, b) => a.x - b.x); const rows = []; let cur = []; for (const p of xs) { if (cur.length && p.x - cur[cur.length - 1].x > 6) { rows.push(cur.length); cur = []; } cur.push(p); } if (cur.length) rows.push(cur.length); return rows.join('-'); };
-  const card = (label, color, key, mode) => {
-    const name = t[key] === 'auto' ? (pp.auto?.[mode] || rowsName(outf(mode))) : t[key];
-    return `<button class="card" data-a="sheet" data-s="${key}" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:4px;padding:6px 7px;color:#fff;text-align:left">
-      <span style="display:flex;align-items:center;gap:5px;width:100%"><span style="width:6px;height:6px;border-radius:50%;background:${color};box-shadow:0 0 6px ${color}"></span><span style="font-size:10px;font-weight:700;color:${color}">${label}</span><span style="flex:1"></span>${I.chevR}</span>
-      <span style="display:flex;align-items:baseline;gap:5px;width:100%"><span class="num ell" data-fit style="font-weight:700;font-size:17px;line-height:1">${esc(name)}</span><span class="lbl">${t[key] === 'auto' ? '자동' : '지정'}</span></span>
-      <span style="width:100%">${miniPitchDots(outf(mode), 30, color)}</span></button>`;
-  };
-  return `<div style="flex:none;width:106px;display:flex;flex-direction:column;gap:6px">
-    <button class="card" data-a="sheet" data-s="formation" style="padding:6px 8px;color:#fff;display:flex;flex-direction:column;gap:2px;text-align:left">
-      <span style="display:flex;justify-content:space-between;width:100%" class="lbl">기본 포메이션${I.chevR}</span>
-      <span class="num ell" data-fit style="font-weight:700;font-size:18px;line-height:1;color:var(--yel);max-width:100%">${esc(t.formation.split(' ')[0])}</span><span class="lbl ell">${esc(t.formation.split(' ').slice(1).join(' ') || '　')}</span></button>
-    ${card('공격 시', 'var(--att)', 'attackShape', 'att')}${card('수비 시', 'var(--def)', 'defendShape', 'def')}</div>`;
+  const t=app.tactic, pp=phasePositions(t,players(app));
+  const mode=app.ui.boardMode || 'base';
+  const items=[['base','기본',t.formation.split(' ')[0],'formation'],['att','공격 시',t.attackShape==='auto'?(pp.auto?.att||'자동'):t.attackShape,'attackShape'],['def','수비 시',t.defendShape==='auto'?(pp.auto?.def||'자동'):t.defendShape,'defendShape']];
+  return `<section class="card tactics-board"><div class="board-heading"><b>전술 보드</b><span class="lbl">${mode==='base'?'기본 배치':mode==='att'?'공격 위치':'수비 위치'}</span></div><div class="board-modes">${items.map(([k,l,n,key])=>`<button class="${mode===k?'on':''}" data-a="boardMode" data-m="${k}" aria-pressed="${mode===k}"><span>${l}</span><b>${esc(n)}</b></button>`).join('')}</div>${vpitch(app,142,219)}<button class="btn board-config" data-a="sheet" data-s="${items.find(x=>x[0]===mode)[3]}">포메이션 설정 ${I.chevR}</button></section>`;
 }
 
-const COLS = '42px minmax(0,1fr) 98px 36px 54px 34px';
+const COLS = '34px minmax(0,1fr) 92px 40px';
 function squadTable(app) {
   const t = app.tactic, slots = slotsOf(t.formation), ps = players(app);
   const bench = app.state.our.players.filter(p => !t.lineup.includes(p.id));
@@ -55,21 +44,21 @@ function squadTable(app) {
   slots.forEach((sl, i) => {
     const p = ps[i], cond = Math.round(p.condition ?? 100), cc = cond < 80 ? 'var(--yel)' : 'var(--ok)';
     rows += `<button class="rw ${app.ui.sel === i ? 'on' : ''}" style="grid-template-columns:${COLS}" data-a="row" data-i="${i}">
-      <span>${posBadge(sl.pos, lineOfPos(sl.pos))}</span><span class="ell" data-fit>${esc(shortName(p))}</span><span class="ell dim" style="color:var(--sub)">${t.free[i] ? '프리롤' : esc(ROLES[t.roles[i]].name)}</span>
-      <span>${dutyTag(t.free[i] ? null : t.duties[i])}</span>${stars(roleStars(p, t.roles[i]))}<span class="num" style="font-weight:600;font-size:12px;color:${cc};text-align:right">${cond}%</span></button>`;
+      <span>${posBadge(sl.pos, lineOfPos(sl.pos))}</span><span class="ell" data-fit>${esc(shortName(p))}</span><span class="ell dim" title="${esc(ROLES[t.roles[i]].name)}" style="color:var(--sub)">${t.free[i] ? '프리롤' : esc(ROLES[t.roles[i]].name)}</span>
+      <span class="num" style="font-weight:600;font-size:10px;color:${cc};text-align:right">${cond}%</span></button>`;
   });
   rows += `<div class="sep">교체 명단 ${bench.length} · 교체할 선수를 누른 뒤 선발 선수를 누르면 바뀜</div>`;
   for (const p of bench) {
     rows += `<button class="rw bench ${app.ui.pick === p.id ? 'pick' : ''}" style="grid-template-columns:${COLS}" data-a="bench" data-id="${p.id}">
-      <span>${posBadge(p.pos, lineOfPos(p.pos))}</span><span class="ell" data-fit>${esc(shortName(p))}</span><span class="ell dim">#${p.number}</span><span></span><span></span><span class="num" style="text-align:right">${Math.round(p.condition ?? 100)}%</span></button>`;
+      <span>${posBadge(p.pos, lineOfPos(p.pos))}</span><span class="ell" data-fit>${esc(shortName(p))}</span><span class="ell dim">#${p.number}</span><span class="num" style="text-align:right">${Math.round(p.condition ?? 100)}%</span></button>`;
   }
-  return `<div class="card tbl"><div class="hd" style="grid-template-columns:${COLS}"><span>포지션</span><span>이름</span><span>역할</span><span>성향</span><span>적합도</span><span style="text-align:right">컨디션</span></div><div class="scroll" style="flex:1;min-height:0;display:flex;flex-direction:column">${rows}</div></div>`;
+  return `<div class="card tbl tactics-lineup"><div class="board-heading"><b>선발 라인업</b><span class="lbl">11 / 11</span></div><div class="hd" style="grid-template-columns:${COLS}"><span>포지션</span><span>이름</span><span>역할</span><span style="text-align:right">컨디션</span></div><div class="scroll" style="flex:1;min-height:0;display:flex;flex-direction:column">${rows}</div></div>`;
 }
 
 function panelHead(app, i) {
   const t = app.tactic, sl = slotsOf(t.formation)[i], p = players(app)[i];
   const pr = profAt(p, sl.pos);
-  return `<div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#1b2f50,#152640)">
+  return `<div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);background:#222737">
     <span class="tok pl sel" style="position:static;transform:none">${p.number}</span>
     <span style="display:flex;flex-direction:column;min-width:0;flex:1"><button class="editable ell" data-a="profile" data-id="${p.id}" style="font-size:13px;font-weight:700;border-bottom-style:solid;border-color:transparent;text-align:left">${esc(shortName(p))}</button>
     <span class="lbl">${posBadge(sl.pos, lineOfPos(sl.pos))} 숙련도 ${pr} · ${profLevel(pr)} · 컨디션 ${Math.round(p.condition ?? 100)}%</span></span>
@@ -86,8 +75,8 @@ function rolePanel(app) {
     lst += `<div style="display:flex;flex-direction:column"><div class="lbl" style="padding:4px 6px 2px;display:flex;align-items:center;gap:6px"><span>${esc(c)}</span><span style="flex:1;height:1px;background:var(--line)"></span></div>`;
     for (const r of cats[c]) {
       const on = t.roles[i] === r.id;
-      lst += `<button data-a="role" data-r="${esc(r.id)}" style="display:flex;align-items:center;gap:7px;min-height:26px;padding:0 4px;border-radius:8px;border:1px solid ${on ? '#ffd54a66' : 'transparent'};background:${on ? 'linear-gradient(90deg,#ffd54a22,#1c3152)' : 'none'};color:#fff;text-align:left">
-        <span style="flex:none;width:15px;height:15px;border-radius:50%;border:2px solid ${on ? 'var(--yel)' : '#3a5a85'};display:flex;align-items:center;justify-content:center;background:${on ? 'none' : 'var(--rail)'}">${on ? '<span style="width:7px;height:7px;border-radius:50%;background:var(--yel)"></span>' : ''}</span>
+      lst += `<button data-a="role" data-r="${esc(r.id)}" style="display:flex;align-items:center;gap:7px;min-height:26px;padding:0 4px;border-radius:8px;border:1px solid ${on ? '#c8bce966' : 'transparent'};background:${on ? 'linear-gradient(90deg,#c8bce922,#242a39)' : 'none'};color:#fff;text-align:left">
+        <span style="flex:none;width:15px;height:15px;border-radius:50%;border:2px solid ${on ? 'var(--yel)' : '#536673'};display:flex;align-items:center;justify-content:center;background:${on ? 'none' : 'var(--rail)'}">${on ? '<span style="width:7px;height:7px;border-radius:50%;background:var(--yel)"></span>' : ''}</span>
         <span class="ell" data-fit style="flex:1;font-size:11px;font-weight:${on ? 700 : 400}">${esc(r.name)}</span>${stars(roleStars(p, r.id), 7)}</button>`;
     }
     lst += '</div>';
@@ -96,18 +85,25 @@ function rolePanel(app) {
   const duty = t.duties[i] || defaultDuty(role.id);
   const seg = ['def', 'bal', 'att'].map(d => `<button class="${duty === d && !t.free[i] ? 'on ' + (d === 'att' ? 'att' : d === 'def' ? 'def' : '') : ''}" data-a="duty" data-d="${d}" ${role.duties.includes(d) && !t.free[i] ? '' : 'disabled'}>${role.duties.includes(d) ? '' : I.lock}${DUTY_LABEL[d]}</button>`).join('');
   const right = `<div style="flex:none;width:178px;display:flex;flex-direction:column;gap:6px;padding:6px 10px 6px 0">
-    <div style="padding:6px 8px;border-radius:10px;background:#0f0b2088;border:1px solid #1c2f4d;display:flex;flex-direction:column;gap:3px">
-      <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700" class="ell">${esc(role.name)}<span class="tag" style="background:#5b9dff22;color:var(--bar);font-weight:500">${esc(role.cat)}</span></span>
+    <div style="padding:6px 8px;border-radius:10px;background:#11141d88;border:1px solid #303747;display:flex;flex-direction:column;gap:3px">
+      <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700" class="ell">${esc(role.name)}<span class="tag" style="background:#b3a5f122;color:var(--bar);font-weight:500">${esc(role.cat)}</span></span>
       <span class="lbl" style="line-height:1.4">${esc(roleDesc(role))}</span></div>
     <div style="display:flex;flex-direction:column;gap:3px"><span class="lbl">성향</span><div class="seg">${seg}</div></div>
     <div style="display:flex;gap:6px">
-      <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:4px;height:32px;padding:0 6px;border-radius:9px;background:#0f0b2088;border:1px solid #1c2f4d"><span style="font-size:11px;white-space:nowrap">프리롤</span><button class="sw ${t.free[i] ? 'on' : ''}" data-a="free" role="switch" aria-checked="${!!t.free[i]}" aria-label="프리롤" ${sl.pos === 'GK' ? 'disabled' : ''}></button></div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:4px;height:32px;padding:0 6px;border-radius:9px;background:#11141d88;border:1px solid #303747"><span style="font-size:11px;white-space:nowrap">프리롤</span><button class="sw ${t.free[i] ? 'on' : ''}" data-a="free" role="switch" aria-checked="${!!t.free[i]}" aria-label="프리롤" ${sl.pos === 'GK' ? 'disabled' : ''}></button></div>
       <button class="btn" data-a="detail" style="flex:1;height:32px;padding:0 6px;justify-content:space-between;color:#fff" ${t.free[i] ? 'disabled' : ''}>세부 조정${I.chevR}</button></div>
     ${t.free[i] ? '<span class="lbl" style="color:var(--yel)">프리롤: 역할·성향·세부 조정을 무시하고 능력치(창의성·판단력 등)로 스스로 움직임</span>' : ''}
     ${t.free.filter(Boolean).length >= 2 ? '<span class="alert"><i>!</i>프리롤이 2명 이상이면 위치가 겹치거나 비는 곳이 생길 수 있음</span>' : ''}
   </div>`;
   return `<div class="card" style="flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden">${panelHead(app, i)}
     <div style="flex:1;min-height:0;display:flex;gap:8px"><div class="scroll" style="flex:1;min-width:0;padding:4px 0 4px 6px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px;row-gap:2px;align-content:start">${lst}</div>${right}</div></div>`;
+}
+
+function compactRole(app) {
+  const i=app.ui.sel ?? 0,t=app.tactic,p=players(app)[i],sl=slotsOf(t.formation)[i],r=ROLES[t.roles[i]];
+  const choices=rolesForPos(sl.pos,backCountOf(t.formation),sl.pos==='DC');
+  const duty=t.duties[i]||defaultDuty(r.id);
+  return `<section class="card tactics-inspector"><div class="board-heading"><b>선수·역할</b><span class="lbl">${esc(sl.pos)}</span></div><div class="inspector-player"><span class="inspector-number">${p.number}</span><div><button class="editable" data-a="profile" data-id="${p.id}">${esc(shortName(p))}</button><div class="lbl">${esc(r.name)} · ${Math.round(p.condition??100)}%</div></div></div><div class="inspector-body scroll"><label class="lbl">역할</label><select class="role-select" data-c="roleSelect">${choices.map(x=>`<option value="${esc(x.id)}" ${x.id===r.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select><div class="lbl">임무</div><div class="seg">${['def','bal','att'].map(d=>`<button class="${d===duty&&!t.free[i]?'on':''}" data-a="duty" data-d="${d}" ${r.duties.includes(d)&&!t.free[i]?'':'disabled'}>${DUTY_LABEL[d]}</button>`).join('')}</div><div class="role-summary"><b>${esc(r.name)}</b><div class="lbl">${esc(roleDesc(r))}</div></div><div class="inspector-fit"><span class="lbl">역할 적합도</span>${stars(roleStars(p,r.id))}</div><div class="inspector-fit"><span>프리롤</span><button class="sw ${t.free[i]?'on':''}" data-a="free" aria-label="프리롤" ${sl.pos==='GK'?'disabled':''}></button></div><button class="btn" data-a="detail" ${t.free[i]?'disabled':''}>세부 조정 ${I.chevR}</button></div></section>`;
 }
 
 function roleDesc(r) {
@@ -197,7 +193,7 @@ function teamPanel(app) {
     const m = tacticMetrics(t, players(app));
     side = `<div style="flex:none;width:130px;display:flex;flex-direction:column;gap:5px">
       <div class="pitch v" style="width:130px;height:196px"><div class="ln" style="left:5px;right:5px;top:5px;bottom:5px"></div><div class="ln" style="left:5px;right:5px;top:50%;border-width:1.5px 0 0"></div>
-      <div style="position:absolute;left:12px;right:12px;top:${(1 - pressM / 105) * 100}%;bottom:${lineM / 105 * 100}%;border-radius:6px;background:linear-gradient(180deg,#5fd0ff40,#5fd0ff20);border:1.5px solid var(--def);box-shadow:0 0 12px #5fd0ff55"></div>
+      <div style="position:absolute;left:12px;right:12px;top:${(1 - pressM / 105) * 100}%;bottom:${lineM / 105 * 100}%;border-radius:6px;background:linear-gradient(180deg,#a6b5d040,#a6b5d020);border:1.5px solid var(--def);box-shadow:0 0 12px #a6b5d055"></div>
       <span style="position:absolute;left:8px;top:calc(${(1 - pressM / 105) * 100}% - 16px);font-size:10px;background:#00000066;padding:0 4px;border-radius:3px">압박 ${pressM}m</span>
       <span style="position:absolute;left:8px;bottom:calc(${lineM / 105 * 100}% - 16px);font-size:10px;background:#00000066;padding:0 4px;border-radius:3px">라인 ${lineM}m</span></div>
       <span style="display:flex;align-items:baseline;justify-content:space-between"><span class="lbl">블록 깊이</span><b class="num" style="font-size:18px;color:var(--def)">${pressM - lineM}m</b></span>
@@ -218,7 +214,7 @@ function previewPanel(app) {
     <div class="ln" style="left:50%;top:50%;width:62px;height:62px;transform:translate(-50%,-50%);border-radius:50%"></div>
     <div class="ln" style="top:21%;bottom:21%;left:5px;width:${Math.round(w * 0.15)}px;border-left:0"></div><div class="ln" style="top:21%;bottom:21%;right:5px;width:${Math.round(w * 0.15)}px;border-right:0"></div>`;
   if (mode !== 'base') {
-    s += `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><g fill="none" stroke="${mode === 'att' ? '#ff9f5a' : '#5fd0ff'}" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round">`;
+    s += `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><g fill="none" stroke="${mode === 'att' ? '#c5bdd8' : '#a6b5d0'}" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round">`;
     pp.pos.forEach(p => { s += `<line x1="${X(p.base.x)}" y1="${Y(p.base.y)}" x2="${X(p[mode].x)}" y2="${Y(p[mode].y)}" vector-effect="non-scaling-stroke"/>`; });
     s += '</g></svg>';
     pp.pos.forEach(p => { s += `<span class="tok ghost" style="left:${X(p.base.x)}%;top:${Y(p.base.y)}%"></span>`; });
@@ -226,7 +222,7 @@ function previewPanel(app) {
   const warn = new Set(pp.msgs.filter(m => m.mode === mode).map(m => m.slot));
   pp.pos.forEach((p, i) => {
     const q = p[mode], gk = pp.slots[i].pos === 'GK';
-    s += `<span class="tok pl ${gk ? 'gk' : mode === 'att' ? 'att' : ''}" style="left:${X(q.x)}%;top:${Y(q.y)}%;${mode === 'def' && !gk ? 'background:#5fd0ff;color:#06202c;box-shadow:0 0 0 2px #fff' : ''}">${ps[i].number}${warn.has(i) ? '<span class="warn">!</span>' : ''}</span>`;
+    s += `<span class="tok pl ${gk ? 'gk' : mode === 'att' ? 'att' : ''}" style="left:${X(q.x)}%;top:${Y(q.y)}%;${mode === 'def' && !gk ? 'background:#a6b5d0;color:#18242c;box-shadow:0 0 0 2px #fff' : ''}">${ps[i].number}${warn.has(i) ? '<span class="warn">!</span>' : ''}</span>`;
   });
   s += `<span style="position:absolute;right:10px;top:8px;font-size:10px;background:#00000066;padding:2px 8px;border-radius:10px">공격 방향 →</span></div>`;
   const m = tacticMetrics(t, ps);
@@ -258,12 +254,12 @@ function sheet(app) {
   let title = '', body = '';
   if (k === 'formation') {
     title = '기본 포메이션 <span class="lbl">고르면 선수는 가까운 자리로 자동 이동</span>';
-    body = `<div class="fcards">${FORMATIONS.map(f => `<button class="fcard ${t.formation === f.name ? 'on' : ''}" data-a="setForm" data-f="${esc(f.name)}">${miniPitchDots(slotsOf(f.name).filter(s => s.pos !== 'GK'), 46, t.formation === f.name ? '#ffd54a' : '#fff')}<span class="ell">${esc(f.name)}</span></button>`).join('')}</div>`;
+    body = `<div class="fcards">${FORMATIONS.map(f => `<button class="fcard ${t.formation === f.name ? 'on' : ''}" data-a="setForm" data-f="${esc(f.name)}">${miniPitchDots(slotsOf(f.name).filter(s => s.pos !== 'GK'), 46, t.formation === f.name ? '#c8bce9' : '#fff')}<span class="ell">${esc(f.name)}</span></button>`).join('')}</div>`;
   } else {
     const att = k === 'attackShape', table = att ? ATTACK_SHAPES : DEFEND_SHAPES, cur = t[k];
     title = `${att ? '공격 시' : '수비 시'} 포메이션 <span class="lbl">역할은 바뀌지 않음 · 역할과 맞지 않으면 경고와 능력치 비용</span>`;
     body = `<div class="fcards"><button class="fcard ${cur === 'auto' ? 'on' : ''}" data-a="setShape" data-k2="${k}" data-f="auto"><span class="mini" style="height:46px;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--sub)">역할 기준</span><span>자동</span></button>
-      ${Object.entries(table).map(([n, rows]) => `<button class="fcard ${cur === n ? 'on' : ''}" data-a="setShape" data-k2="${k}" data-f="${esc(n)}">${miniPitchDots(shapePoints(rows, att ? 'att' : 'def'), 46, cur === n ? '#ffd54a' : att ? '#ff9f5a' : '#5fd0ff')}<span class="ell">${esc(n)}</span></button>`).join('')}</div>`;
+      ${Object.entries(table).map(([n, rows]) => `<button class="fcard ${cur === n ? 'on' : ''}" data-a="setShape" data-k2="${k}" data-f="${esc(n)}">${miniPitchDots(shapePoints(rows, att ? 'att' : 'def'), 46, cur === n ? '#c8bce9' : att ? '#c5bdd8' : '#a6b5d0')}<span class="ell">${esc(n)}</span></button>`).join('')}</div>`;
   }
   return `<div class="sheet-bg" data-a="closeSheet"><div class="sheet" data-a="noop"><div class="grab"></div><h2>${title}<span style="flex:1"></span><button class="btn sm" data-a="closeSheet">닫기</button></h2><div class="scroll">${body}</div></div></div>`;
 }
@@ -273,9 +269,9 @@ export function render(app) {
   let content = '';
   const tab = ui.tab === 'formation' ? 'lineup' : ui.tab;
   if (tab === 'lineup') {
-    if (ui.panel === 'role' && ui.sel != null) content = vpitch(app, 186, 270, { dim: true }) + rolePanel(app);
-    else if (ui.panel === 'detail' && ui.sel != null) content = vpitch(app, 186, 270, { dim: true }) + detailPanel(app);
-    else content = vpitch(app, 186, 270) + phaseCards(app) + squadTable(app);
+    if (ui.sel == null) ui.sel=0;
+    if (ui.panel === 'detail') content = vpitch(app, 186, 270, { dim: true }) + detailPanel(app);
+    else content = phaseCards(app) + squadTable(app) + compactRole(app);
   } else if (tab === 'team') content = teamPanel(app);
   else if (tab === 'preview') content = previewPanel(app);
   else content = `<div class="card" style="flex:1;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:12px">${tab === 'setpiece' ? '세트피스 설정은 다음 단계에서 추가' : '상대 지시는 다음 단계에서 추가'}</div>`;
@@ -286,6 +282,8 @@ export function render(app) {
 }
 
 export const actions = {
+  boardMode(app,ds) { app.ui.boardMode=ds.m; app.render(); },
+  roleSelect(app,ds) { actions.role(app,{r:ds.value}); },
   tab(app, ds) { if (ds.t === 'formation') { app.ui.tab = 'lineup'; app.ui.panel = null; app.ui.sheet = 'formation'; } else { app.ui.tab = ds.t; app.ui.sheet = null; } app.render(); },
   sheet(app, ds) { app.ui.sheet = ds.s; app.render(); },
   setForm(app, ds) { app.tactic = changeFormation(app.state.our, app.tactic, ds.f); app.ui.sheet = null; app.ui.sel = null; app.ui.panel = null; app.save(); app.render(); },
@@ -295,7 +293,7 @@ export const actions = {
     const i = +ds.i, t = app.tactic;
     if (app.ui.pick) {   // 교체
       const out = t.lineup[i]; t.lineup[i] = app.ui.pick; app.ui.pick = null;
-      app.toast('선수를 바꿨음'); app.save(); app.ui.sel = i; app.render(); return;
+      app.toast('선수를 바꿨음'); app.save(); app.ui.sel = i; app.ui.panel=null; app.render(); return;
     }
     if (app.ui.sel != null && app.ui.sel !== i && app.ui.panel == null && app.ui.swapMode) {
       [t.lineup[i], t.lineup[app.ui.sel]] = [t.lineup[app.ui.sel], t.lineup[i]]; app.save();

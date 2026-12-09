@@ -1,0 +1,88 @@
+--- ../v10/src/engine/engine.js	2026-12-09 08:01:36.309412438 +0000
++++ src/engine/engine.js	2026-12-09 08:10:33.408484670 +0000
+@@ -368,9 +368,9 @@
+         const ground=groundSurvive(ti,X,Y,PX,PY,d,-1,null,e,soft);
+         const accuracy=e.n.passing*perf(e,0.8,pressure);
+         const ratio=d/Math.max(1,range);
+-        const accG=clamp(0.995-0.20*(1-accuracy)-0.20*ratio**2,0.1,0.99);
++        const accG=clamp(0.995-0.20*(1-accuracy)-0.30*ratio**2-0.0025*Math.max(0,d-12),0.1,0.99);
+         const air=d>30 || (d>=10 && d<=20 && ground<(inst.buildUp==='short'?.65:.85));
+-        const pAir=air?clamp(0.99-0.24*(1-accuracy)-0.25*ratio**2,0.1,0.99)*groundSurvive(ti,X,Y,PX,PY,d,0.18,null,e):0;
++        const pAir=air?clamp(0.99-0.24*(1-accuracy)-0.34*ratio**2-0.003*Math.max(0,d-15),0.1,0.99)*groundSurvive(ti,X,Y,PX,PY,d,0.18,null,e):0;
+         const pGround=d<=40 && tB<30?accG*ground:0;
+         const lofted = air && pAir > pGround;
+         if(lofted)gap=tOp-d/airSpeed(d);
+@@ -420,7 +420,9 @@
+         const riskK = e.eff.passRisk + (X > 70 && isAttacker(e) ? P.riskAtt : 0) - (X < 35 && isDefender(e) ? P.riskDef : 0);
+         const pe = Math.pow(p, Math.max(0.4, 1 + 0.3 * (3 - riskK) + (inst.buildUp==='short'?0.35:0)));
+         const recycle = !sp && prog<3 && gap>.5 && p>.72 ? (X>65?.026:.012)*(1+.6*pressure)*(inst.buildUp==='short'?1.35:1) : 0;
+-        const u = pe * (value+recycle) - (1 - pe) * loss;
++        const progressCost=prog>3 ? (0.018+0.0012*Math.min(30,prog))*(1-0.65*advantage)*(1+0.35*e.n.decisions) : 0;
++        const switchValue=prog<=3&&gap>.4 ? .012+.018*Math.min(1,Math.abs(PY-Y)/22) : 0;
++        const u = pe * (value+recycle+switchValue) - (1 - pe) * (loss+0.045) - progressCost;
+         const o = { kind: lofted ? (d > 30 ? 'long' : 'chip') : 'pass', ptype: (lofted ? 'air' : g.type) + (pm.live ? '' : '*'), soft: soft && !lofted, to: m, tx: wx(ti, PX), ty: wy(ti, PY), p, advantage, u: u + noise(), offside, prog, value, PX, PY, d, ground, gap };
+         opts.push(o);
+         if (!bestM || o.u > bestM.u) bestM = o;
+@@ -520,9 +522,9 @@
+         const u = succ * val * k * (1 + 0.012 * (e.eff.dribble - 3)) * (X > 80 ? Math.pow(0.9, e.drb || 0) : 1) - (1 - succ) * lossHere + carrier + (e.isGk ? -1 : 0);
+         const destGap=Math.min(...teamOf(opp).map(o=>Math.hypot(lx(ti,o.x)-QX,ly(ti,o.y)-QY)));
+         const marker=teamOf(opp).filter(o=>!o.isGk).map(o=>({o,x:lx(ti,o.x)-X,y:ly(ti,o.y)-Y})).filter(r=>r.x*ux+r.y*uy>0&&r.x*ux+r.y*uy<Lc+1&&Math.abs(r.x*uy-r.y*ux)<2.5).sort((a,b)=>Math.hypot(a.x,a.y)-Math.hypot(b.x,b.y))[0];
+-        const kind=marker&&ux>=.707?'breakthrough':pressure>.35?'escape':'carry';
++        const kind=marker&&ux>=.60?'breakthrough':pressure>.35?'escape':'carry';
+         const gain=val-V(ti,X,Y), useful=destGap>3&&gain>.006;
+-        const cost=kind==='breakthrough'?(.025+(useful?0:.045))*(1.1-e.n.flair*.3)+(isDefender(e)?.035:0):kind==='carry'?.012:0;
++        const cost=kind==='breakthrough'?(.012+(useful?0:.060))*(1.1-e.n.flair*.3)+(isDefender(e)?.035:0):kind==='carry'?.012:0;
+         const uk = u * (u > 0 ? dk : 1)-cost+(kind==='escape'&&destGap>nd+2?.025:0);
+         if (!best || uk > best.u) best = { kind: 'dribble', u: uk, QX, QY, tag: dtag, dribbleKind:kind, marker:marker?.o.idx??no?.idx, destGap };
+       }
+@@ -579,7 +581,8 @@
+ 
+   function endDribble(e,reason){const r=e.dribbleRun;if(!r)return; const [opp,gap]=nearestOpp(e); const dx=e.x-r.x,dy=e.y-r.y,travel=Math.hypot(dx,dy);const m=E[r.marker]; const retained=B.owner===e.idx;
+     const passed=m && (e.x-m.x)*r.dir>.6;const forward=dx*r.dir>=travel*.707;
+-    const ok=retained&&(r.kind==='carry'?travel>2:r.kind==='escape'?gap>Math.max(2.5,r.gap+1)&&travel>1.5:travel>2&&passed&&forward&&gap>1.5);
++    const bypass=m&&Math.hypot(e.x-m.x,e.y-m.y)>2.2&&((e.x-m.x)*r.dir>.3|| (forward&&travel>3&&Math.hypot(e.x-m.x,e.y-m.y)>r.gap+1));
++    const ok=retained&&(r.kind==='carry'?travel>2:r.kind==='escape'?gap>Math.max(2.5,r.gap+1)&&travel>1.5:travel>2&&bypass&&(passed||forward)&&gap>1.5);
+     ev('dribbleResult',{team:e.ti,p:e.idx,kind:r.kind,ok:+!!ok,reason,travel:+travel.toFixed(2),gap:+gap.toFixed(2)});e.dribbleRun=null;
+   }
+   function execute(e, o) {
+@@ -636,7 +639,7 @@
+       let ay = 0;
+       for (const op of teamOf(1 - ti)) { const OX = lx(ti, op.x) - X, OY = ly(ti, op.y) - Y; const dd = Math.hypot(OX, OY); if (dd < 7 && OX > -2) ay -= Math.sign(OY || 1) * (7 - dd); }
+       const inward = X > 70 ? (34 - Y) * 0.25 : 0;
+-      e.dribT = o.QX != null ? { X: Math.min(o.QX + (o.QX - X) * 0.2, 103), Y: clamp(o.QY + ay * 0.3, 2, 66) } : { X: Math.min(X + 9, 103), Y: clamp(Y + ay * 0.8 + inward, 2, 66) };
++      e.dribT = o.QX != null ? { X: o.QX, Y: o.QY } : { X: Math.min(X + 9, 103), Y: clamp(Y + ay * 0.8 + inward, 2, 66) };
+       e.cool = Math.round(10+12*rng.next()+10*(1-e.n.decisions));
+     } else {
+       e.action='hold';e.carryUntil=0;e.cool=Math.round(12+22*rng.next()+8*(1-e.n.decisions)); e.holds = (e.holds || 0) + 1;
+@@ -1107,9 +1110,9 @@
+     const sp = Math.hypot(e.vx, e.vy);
+     e.dist += sp * DT;
+     // 체력
+-    const load = 0.00030 + 0.0021*(sp/8)**2 + 0.00035*Math.min(1,dv/Math.max(.1,amax))**2 + (e.dribbleRun?.kind==='breakthrough'?.0018:0);
++    const load = 0.00055 + 0.0045*(sp/8)**2 + 0.00065*Math.min(1,dv/Math.max(.1,amax))**2 + (e.dribbleRun?.kind==='breakthrough'?.0018:0);
+     e.stam -= load * (1.45-.65*Math.min(1,e.baseN.stamina));
+-    if(sp<2)e.stam+=.00075*e.baseN.recovery;
++    if(sp<2)e.stam+=.00045*e.baseN.recovery;
+     e.stam=clamp(e.stam,0,100);
+     e.mist *= 0.9996;   // 실수 기억은 몇 분에 걸쳐 옅어짐
+   }
+@@ -1647,7 +1650,7 @@
+         T[0].dir *= -1; T[1].dir *= -1;
+         ev('half', { n: 2 });
+         // 하프타임 회복
+-        for (const e of E) {e.stam = Math.min(100, e.stam + 6 + 6 * e.n.recovery);refresh(e);}
++        for (const e of E) {e.stam = Math.min(100, e.stam + 4 + 4 * e.n.recovery);refresh(e);}
+         kickoff(1);
+       } else break;
+     }
+@@ -1665,8 +1668,8 @@
+       if (o.cool > 0) o.cool--;
+       const [, nd] = nearestOpp(o);
+       if (B.off > 1.1 && o.cool <= 0) o.cool = 1;            // 공을 앞으로 쳐 놓은 동안은 다시 닿을 때까지 기다림
+-      else if (o.dribbleRun && tick-o.dribbleRun.start<35 && Math.hypot(o.x-o.dribbleRun.tx,o.y-o.dribbleRun.ty)>1 && o.cool<=0) o.cool=1;
+-      else if (o.cool <= 0 || (nd<1.3 && o.cool>5 && !B.inHands && rng.chance(0.09+0.15*o.n.decisions))) {
++      else if (o.dribbleRun && tick-o.dribbleRun.start<55 && Math.hypot(o.x-o.dribbleRun.tx,o.y-o.dribbleRun.ty)>1 && o.cool<=0) o.cool=1;
++      else if (o.cool <= 0 || (!o.dribbleRun && nd<1.3 && o.cool>5 && !B.inHands && rng.chance(0.09+0.15*o.n.decisions))) {
+         if (B.inHands || (o.isGk && B.setPiece)) gkDistribute(o);
+         else execute(o, decide(o));
+       }

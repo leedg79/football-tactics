@@ -1,0 +1,212 @@
+{
+  "mixed": {
+    "matches": 10,
+    "team_samples": 20,
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "goals": 0.9,
+    "shots": 5.25,
+    "xg": 0.7497,
+    "xg_per_shot": 0.1428,
+    "xa": 0.3223,
+    "assisted_shots": 2.75,
+    "xa_per_assisted_shot": 0.1172,
+    "passes": {
+      "all": {
+        "attempt": 210.85,
+        "success": 161.9,
+        "rate": 76.78444391747688
+      },
+      "finalThird": {
+        "attempt": 9.3,
+        "success": 6.35,
+        "rate": 68.27956989247312
+      },
+      "box": {
+        "attempt": 3.6,
+        "success": 1.85,
+        "rate": 51.388888888888886
+      },
+      "forward": {
+        "attempt": 61.05,
+        "success": 47.7,
+        "rate": 78.13267813267814
+      },
+      "lateral": {
+        "attempt": 95.2,
+        "success": 74.5,
+        "rate": 78.25630252100841
+      },
+      "back": {
+        "attempt": 54.6,
+        "success": 39.7,
+        "rate": 72.71062271062272
+      },
+      "short": {
+        "attempt": 135.3,
+        "success": 111.95,
+        "rate": 82.7420546932742
+      },
+      "medium": {
+        "attempt": 49.15,
+        "success": 37.65,
+        "rate": 76.60223804679552
+      },
+      "long": {
+        "attempt": 26.4,
+        "success": 12.3,
+        "rate": 46.59090909090909
+      },
+      "cross": {
+        "attempt": 17.75,
+        "success": 1.5,
+        "rate": 8.450704225352112
+      },
+      "nonCross": {
+        "attempt": 193.1,
+        "success": 160.4,
+        "rate": 83.06576903158985
+      }
+    },
+    "missing": 0,
+    "dribble": {
+      "attempt": 7.85,
+      "success": 4.45,
+      "rate": 56.68789808917197
+    },
+    "tackle": {
+      "attempt": 21.15,
+      "success": 14.8,
+      "rate": 69.97635933806147
+    },
+    "fouls": 4.0,
+    "interceptions": 7.9,
+    "duel": {
+      "attempt": 38.2,
+      "success": 15.95,
+      "rate": 41.753926701570684
+    },
+    "aerial_won": 16.95,
+    "defender_tackles": 15.2,
+    "stamina": 61.877272727272725,
+    "ticks": [
+      55600,
+      57490
+    ]
+  },
+  "short": {
+    "matches": 10,
+    "team_samples": 20,
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "goals": 0.45,
+    "shots": 5.85,
+    "xg": 0.60335,
+    "xg_per_shot": 0.10313675213675214,
+    "xa": 0.28075,
+    "assisted_shots": 2.5,
+    "xa_per_assisted_shot": 0.11230000000000001,
+    "passes": {
+      "all": {
+        "attempt": 279.85,
+        "success": 220.3,
+        "rate": 78.72074325531534
+      },
+      "finalThird": {
+        "attempt": 10.9,
+        "success": 7.1,
+        "rate": 65.13761467889908
+      },
+      "box": {
+        "attempt": 2.75,
+        "success": 0.95,
+        "rate": 34.54545454545455
+      },
+      "forward": {
+        "attempt": 109.0,
+        "success": 90.1,
+        "rate": 82.66055045871559
+      },
+      "lateral": {
+        "attempt": 106.8,
+        "success": 82.35,
+        "rate": 77.1067415730337
+      },
+      "back": {
+        "attempt": 64.05,
+        "success": 47.85,
+        "rate": 74.7072599531616
+      },
+      "short": {
+        "attempt": 222.7,
+        "success": 185.0,
+        "rate": 83.07139649753032
+      },
+      "medium": {
+        "attempt": 38.3,
+        "success": 28.1,
+        "rate": 73.36814621409921
+      },
+      "long": {
+        "attempt": 18.85,
+        "success": 7.2,
+        "rate": 38.19628647214854
+      },
+      "cross": {
+        "attempt": 17.65,
+        "success": 1.75,
+        "rate": 9.91501416430595
+      },
+      "nonCross": {
+        "attempt": 262.2,
+        "success": 218.55,
+        "rate": 83.35240274599542
+      }
+    },
+    "missing": 0,
+    "dribble": {
+      "attempt": 10.65,
+      "success": 6.75,
+      "rate": 63.38028169014085
+    },
+    "tackle": {
+      "attempt": 24.1,
+      "success": 15.75,
+      "rate": 65.35269709543569
+    },
+    "fouls": 5.5,
+    "interceptions": 11.75,
+    "duel": {
+      "attempt": 40.75,
+      "success": 16.5,
+      "rate": 40.49079754601227
+    },
+    "aerial_won": 16.7,
+    "defender_tackles": 16.3,
+    "stamina": 59.381818181818176,
+    "ticks": [
+      55600,
+      57490
+    ]
+  }
+}

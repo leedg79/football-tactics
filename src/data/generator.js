@@ -66,8 +66,9 @@ function genProficiency(rng, pos) {
 }
 
 let uid = 0;
-export function makePlayer(rng, { pos, target, style = 'none', foreign = false, number }) {
-  const attrs = genAttrs(rng, pos, target, style);
+export function makePlayer(rng, { pos, target, style = 'none', foreign = false, number, attrScale = 100 }) {
+  const legacy = genAttrs(rng, pos, target * (attrScale === 100 ? 1.2 : 1), style);
+  const attrs = attrScale === 100 ? Object.fromEntries(Object.entries(legacy).map(([k,v])=>[k,Math.round(v/1.2)])) : legacy;
   const right = rng.chance(0.72);
   const weak = rng.pick([1, 1, 2, 2, 2, 3, 3, 4]);
   const hBase = pos === 'GK' ? 189 : /^D/.test(pos) && !/DL|DR/.test(pos) ? 186 : /^ST/.test(pos) ? 182 : 177;
@@ -83,7 +84,7 @@ export function makePlayer(rng, { pos, target, style = 'none', foreign = false, 
     footR: right ? 5 : weak,
     pos,
     prof: genProficiency(rng, pos),
-    attrs,
+    attrs, attrScale, bonusAttrs: {},
     base: { ...attrs },     // 생성값 — 되돌리기 기준
     condition: 100,
   };
@@ -100,16 +101,16 @@ export function fullName(p) {
 
 const NUMS = { GK: [1, 31], DCL: [4], DCR: [5], DC: [15, 23], DL: [3], DR: [2], DMC: [6, 16], MCL: [8], MCR: [14], MC: [18], AML: [7], AMR: [11], AMC: [10], STC: [9, 19] };
 
-export function makeTeam({ name, short, seed = 1, ovr = 90, line = 'bal', style = 'none', foreignRate = 0, kit = '#f4f1ff', kitText = '#1b1533' }) {
+export function makeTeam({ name, short, seed = 1, ovr = 75, attrScale = 100, line = 'bal', style = 'none', foreignRate = 0, kit = '#f4f1ff', kitText = '#1b1533' }) {
   const rng = makeRng(seed);
   const used = {};
   const players = SQUAD_POS.map((pos, i) => {
     const line2 = lineOfPos(pos);
     const starter = [0,2,3,6,7,8,10,11,13,14,16].includes(i);
-    const target = ovr + LINE_OFFSET[line][line2] + rng.normal() * 3.5 + (starter ? 2 : -4);
+    const target = ovr + (LINE_OFFSET[line][line2] + rng.normal() * 3.5 + (starter ? 2 : -4)) * (attrScale === 100 ? 1/1.2 : 1);
     const list = NUMS[pos]; used[pos] = (used[pos] || 0);
     const number = list[used[pos]++] ?? (20 + i);
-    return makePlayer(rng, { pos, target, style, foreign: rng.chance(foreignRate), number });
+    return makePlayer(rng, { pos, target, style, foreign: rng.chance(foreignRate), number, attrScale });
   });
   return {
     id: `t${seed}`, name, short, kit, kitText,

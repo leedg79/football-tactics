@@ -1,0 +1,131 @@
+diff --git a/../v12/src/engine/engine.js b/src/engine/engine.js
+index fe0ef4d..5e3e098 100644
+--- a/../v12/src/engine/engine.js
++++ b/src/engine/engine.js
+@@ -11,7 +11,7 @@ const DT = 0.1, L = 105, W = 68, GH = 3.66, G = 9.81;
+ const HALF_TICKS = 45 * 60 * 10;
+ export const FRAME_EVERY = 2;          // 5Hz
+ export const FRAME_STRIDE = 48;        // 22선수×(x,y) + 공(x,y,z) + 소유자
+-export const ENGINE_VERSION = 12;
++export const ENGINE_VERSION = 13;
+ 
+ // changes: [{ tick, team, tactic?, shouts? }] — 경기 중 전술 변경·사이드라인 지시 (같은 시드로 다시 계산하면 그 전까지는 똑같음)
+ export function simulate({ home, away, seed = 1, frames = true, onProgress = null, changes = [] }) {
+@@ -198,8 +198,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+   function backPress(e) { let p = 0; for (const o of E) { if (o.ti === e.ti) continue; const dx = o.x - e.x, dy = o.y - e.y, d = Math.hypot(dx, dy); if (d < 3 && (dx * e.fx + dy * e.fy) / (d || 1) < -0.3) p = Math.max(p, 1 - d / 3); } return p; }
+ 
+   // ── 재개 (데드볼) ──
++  function closePendingPass(reason){if(!B.pass)return;const p=B.pass;ev('pass',{team:E[p.from].ti,p:p.from,pt:p.ptype,r:-1,ok:0,x:p.x0,y:p.y0,x2:B.x,y2:B.y,long:+!!p.long,cross:+!!p.cross,reason});B.pass=null;}
+   function setDead(type, ti, x, y, taker = null, wait = 30) {
+-    passIntent.clear();
++    closePendingPass('restart');passIntent.clear();
+     B.owner = -1; B.vx = B.vy = B.vz = 0; B.z = 0; B.x = clamp(x, 0, L); B.y = clamp(y, 0, W);
+     B.pass = null; B.shot = null; B.cross = null; B.inHands = false; B.ctrl = null; B.off = .45; B.setPiece = false;
+     if (taker == null) {
+@@ -250,7 +251,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+       const v0 = groundSpeed(dd, opts.soft);
+       B.vx = Math.cos(ang) * v0; B.vy = Math.sin(ang) * v0; B.vz = 0; B.z = 0;
+     }
+-    if(['pass','long','cross','goalKick'].includes(kind))passIntent.set(e.idx,{intentD:d,kickSpeed:Math.hypot(B.vx,B.vy,B.vz)*3.6,kickTick:tick,kickKind:kind,intentProg:T[e.ti].dir*(tx-B.x),intentDy:ty-B.y});
++    if(['pass','long','cross','goalKick'].includes(kind))passIntent.set(e.idx,{intentD:d,kickSpeed:Math.hypot(B.vx,B.vy,B.vz)*3.6,kickTick:tick,kickKind:kind,originX:B.x,originY:B.y,targetX:tx,targetY:ty,intentProg:T[e.ti].dir*(tx-B.x),intentDy:ty-B.y});
+     B.owner = -1; B.inHands = false; B.setPiece = false; B.ctrl = null;
+     B.lastTouch = e.idx; B.lastTeam = e.ti;
+     e.noTouch = 4; e.cool = 0; e.action = null;
+@@ -426,7 +427,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+         const progressCost=prog>3 ? (0.018+0.0012*Math.min(30,prog))*(1-0.65*advantage)*(1+0.35*e.n.decisions) : 0;
+         const switchValue=prog<=3&&gap>.4 ? .012+.018*Math.min(1,Math.abs(PY-Y)/22) : 0;
+         const u = pe * (value+recycle+switchValue) - (1 - pe) * (loss+0.045) - progressCost;
+-        const o = { kind: lofted ? (d > 30 ? 'long' : 'chip') : 'pass', ptype: (lofted ? 'air' : g.type) + (pm.live ? '' : '*'), soft: soft && !lofted, to: m, tx: wx(ti, PX), ty: wy(ti, PY), p, advantage, u: u + noise(), offside, prog, value, PX, PY, d, ground, gap };
++        const o = { kind: lofted ? (d > 30 ? 'long' : 'chip') : 'pass', delivery:g.type, ptype: (lofted ? 'air' : g.type) + (pm.live ? '' : '*'), soft: soft && !lofted, to: m, tx: wx(ti, PX), ty: wy(ti, PY), p, advantage, u: u + noise(), offside, prog, value, PX, PY, d, ground, gap };
+         opts.push(o);
+         if (!bestM || o.u > bestM.u) bestM = o;
+       }
+@@ -493,6 +494,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+       if (byline(e) && Math.abs(Y - 34) > 16 && X > 58) dirs.push([1, sideS * 0.12, P.bylineK, 'byline']);
+       if(pressure>.35&&no){const dx=X-lx(ti,no.x),dy=Y-ly(ti,no.y);dirs.push([dx,dy,1,'escape'],[-1,0,.95,'escape']);}
+       let best = null;
++      const safePass = [...direct.values()].some(o=>!o.offside && o.p>=.70 && o.gap>=-.15);
+       for(const m of teamOf(opp)){
+         const dx=lx(ti,m.x)-X,dy=ly(ti,m.y)-Y,d=Math.hypot(dx,dy);
+         if(m.isGk||d<.7||d>3.8||T[ti].dir*(dx*e.fx+dy*e.fy)<-.3*d)continue;
+@@ -530,9 +532,14 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+         const u = succ * val * k * (1 + 0.012 * (e.eff.dribble - 3)) * (X > 80 ? Math.pow(0.9, e.drb || 0) : 1) - (1 - succ) * lossHere + carrier + (e.isGk ? -1 : 0);
+         const destGap=Math.min(...teamOf(opp).map(o=>Math.hypot(lx(ti,o.x)-QX,ly(ti,o.y)-QY)));
+         const marker=teamOf(opp).filter(o=>!o.isGk).map(o=>({o,x:lx(ti,o.x)-X,y:ly(ti,o.y)-Y})).filter(r=>r.x*ux+r.y*uy>0&&r.x*ux+r.y*uy<Lc+1&&Math.abs(r.x*uy-r.y*ux)<2.5).sort((a,b)=>Math.hypot(a.x,a.y)-Math.hypot(b.x,b.y))[0];
+-        const kind=targetMarker?'breakthrough':pressure>.35?'escape':'carry';
++        const kind=targetMarker?'breakthrough':(pressure>.35&&(marker||dtag==='escape'))?'escape':'carry';
++        if(kind==='escape'){
++          if(safePass || destGap<nd+.6)continue;
++          const opens=[...mates].some(m=>m!==e && !m.isGk && Math.hypot(lx(ti,m.x)-QX,ly(ti,m.y)-QY)<35 && laneGap(ti,QX,QY,lx(ti,m.x),ly(ti,m.y))>1.7 && laneGap(ti,X,Y,lx(ti,m.x),ly(ti,m.y))<1.7);
++          if(!opens)continue;
++        }
+         const gain=val-V(ti,X,Y), useful=destGap>3&&gain>.006;
+-        const cost=kind==='breakthrough'?(.012+(useful?0:.060))*(1.1-e.n.flair*.3)+(isDefender(e)?.035:0):kind==='carry'?.012:0;
++        const cost=kind==='breakthrough'?(.012+(useful?0:.060))*(1.1-e.n.flair*.3)+(isDefender(e)?.035:0):kind==='carry'?.012:.018;
+         let uk = u * (u > 0 ? dk : 1)-cost+(kind==='escape'&&destGap>nd+2?.025:0);
+         if(targetMarker){const p=dribP(e,targetMarker),room=clamp(destGap/4,.12,1),role=byline(e)||cutsIn(e)?1.16:isAttacker(e)?1.04:.88;
+           uk=p*(val*k+.07*room+.55*Math.max(0,gain))*role-(1-p)*lossHere-cost-.025*(1-room);
+@@ -541,9 +548,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+         if (!best || uk > best.u) best = { kind: 'dribble', u: uk, QX, QY, tag: dtag, dribbleKind:kind, marker:targetMarker?.idx??no?.idx, side, destGap };
+       }
+       const hog=Math.max(0,(e.n.dribbling+e.n.technique)/2-0.55)*(1-e.n.decisions)*(1.35-e.n.vision);
+-      best.u+=noise()+hog*0.22*(0.75+0.08*e.eff.dribble);
++      if(best){best.u+=noise()+hog*0.22*(0.75+0.08*e.eff.dribble);
+       if(X<52.5 && isDefender(e))best.u-=0.08;
+-      opts.push(best);
++      opts.push(best);}
+       const pressure2 = pressure;
+       // 키핑: 템포가 느릴수록 덜 손해
+       const ph = clamp(0.03 + pressure * (0.55 - 0.3 * (e.n.strength * 0.4 + e.n.balance * 0.3 + e.n.firstTouch * 0.3)), 0, 0.6);
+@@ -616,6 +623,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+       kickTo(e, o.tx, o.ty, o.kind === 'pass' ? 'pass' : 'long', { pressure, soft: o.soft });
+       B.pass = { from: e.idx, to: o.to.idx, t: tick, x0: e.x, y0: e.y, tx: o.tx, ty: o.ty, long: o.kind === 'long', lofted: o.kind !== 'pass', ptype: o.ptype, pred: o.p, advantage:o.advantage, offside: offsidePlayers.includes(o.to.idx), offsidePlayers, prog: PX - X, sp: wasSP };
+       if (o.ptype === 'through') o.to.runUntil = Math.max(o.to.runUntil, tick + 22);
++      if(passIntent.has(e.idx))passIntent.get(e.idx).delivery=o.delivery;
+       B.pass.lead = o.kind === 'pass' && /^(lead|space|through)/.test(o.ptype);
+       if (B.pass.lead) o.to.runUntil = Math.max(o.to.runUntil, tick + Math.ceil(ballT(o.d, o.soft) * 10) + 4);
+       if (o.kind !== 'pass') B.cross = { from: e.idx, t: tick, target: o.to.idx, lofted: true };   // 띄운 패스: 떨어지는 곳에서 공중볼 경합
+@@ -647,7 +655,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+       e.action = 'dribble';
+       e.dribbleRun={kind:o.dribbleKind||'carry',start:tick,x:e.x,y:e.y,marker:o.marker,gap:nd,tx:wx(ti,o.QX),ty:wy(ti,o.QY),dir:T[ti].dir};
+       if(e.dribbleRun.kind==='breakthrough'){const r=e.dribbleRun,m=E[r.marker],dx=m.x-e.x,dy=m.y-e.y,dd=Math.hypot(dx,dy)||1;r.ux=dx/dd;r.uy=dy/dd;r.depth=dd;r.side=o.side||1;ev('dribbleIntent',{team:ti,p:e.idx,kind:r.kind});}
+-      if(e.dribbleRun.kind==='breakthrough')e.stam=Math.max(0,e.stam-.12);
++      if(e.dribbleRun.kind==='breakthrough')e.stam=Math.max(0,e.stam-.30);else if(e.dribbleRun.kind==='escape')e.stam=Math.max(0,e.stam-.10);
+       if (o.tag && tick - (e.tagT || -999) > 60) { e.tagT = tick; ev('move', { team: ti, p: e.idx, kind: o.tag }); }
+       const X = lx(ti, e.x), Y = ly(ti, e.y);
+       // 앞쪽으로, 가까운 상대에게서 비켜서
+@@ -1128,7 +1136,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+     const sp = Math.hypot(e.vx, e.vy);
+     e.dist += sp * DT;
+     // 체력
+-    const load = 0.00055 + 0.0045*(sp/8)**2 + 0.00065*Math.min(1,dv/Math.max(.1,amax))**2 + (e.dribbleRun?.kind==='breakthrough'?.0018:0);
++    const load = 0.00055 + 0.0045*(sp/8)**2 + 0.00065*Math.min(1,dv/Math.max(.1,amax))**2 + (e.dribbleRun?.kind==='breakthrough'?.0045:e.dribbleRun?.kind==='escape'?.0036:0);
+     e.stam -= load * (1.45-.65*Math.min(1,e.baseN.stamina));
+     if(sp<2)e.stam+=.00045*e.baseN.recovery;
+     e.stam=clamp(e.stam,0,100);
+@@ -1622,7 +1630,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+       const d = d2(best, e);
+       if (d < 30 && B.inHands) { // 손으로 굴리기
+         const dx = best.x - B.x, dy = best.y - B.y, dd=Math.max(0.1,Math.hypot(dx,dy)); const v0 = groundSpeed(dd,true);
+-        passIntent.set(e.idx,{intentD:dd,kickSpeed:v0*3.6,kickTick:tick,kickKind:"roll",intentProg:T[e.ti].dir*dx,intentDy:dy});
++        passIntent.set(e.idx,{intentD:dd,kickSpeed:v0*3.6,kickTick:tick,kickKind:"roll",originX:B.x,originY:B.y,targetX:best.x,targetY:best.y,intentProg:T[e.ti].dir*dx,intentDy:dy});
+         B.vx = dx / dd * v0; B.vy = dy / dd * v0; B.vz = 0; B.z = 0; B.owner = -1; B.inHands = false; B.setPiece = false; B.lastTouch = e.idx; B.lastTeam = e.ti; e.noTouch = 4;
+       } else kickTo(e, best.x, best.y, d > 30 ? 'long' : 'pass');
+       B.pass = { from: e.idx, to: best.idx, t: tick, x0: e.x, y0: e.y, tx: best.x, ty: best.y, long: d > 30, prog: lx(e.ti, best.x) - lx(e.ti, e.x) };
+@@ -1686,7 +1694,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+     tick++;
+     if (tick - halfStart >= halfEnd) {
+       if (half === 0) {
+-        half = 1; halfStart = tick; halfEnd = HALF_TICKS + stoppage[1] * 10;
++        closePendingPass('half');half = 1; halfStart = tick; halfEnd = HALF_TICKS + stoppage[1] * 10;
+         T[0].dir *= -1; T[1].dir *= -1;
+         ev('half', { n: 2 });
+         // 하프타임 회복
+@@ -1724,6 +1732,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
+     if (frames && tick % FRAME_EVERY === 0) record();
+     if (onProgress && tick % 3000 === 0) onProgress(tick / totalEst);
+   }
++  closePendingPass('end');for(const e of E)if(e.dribbleRun)endDribble(e,'end');
+   ev('end', { score: [...score] });
+ 
+   return {

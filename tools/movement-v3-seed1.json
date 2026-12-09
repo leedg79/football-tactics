@@ -1,0 +1,16 @@
+{
+  "version": 3,
+  "seed": 1,
+  "score": [
+    2,
+    5
+  ],
+  "samples": 1797,
+  "localSpacePct": 48.66128801020285,
+  "safeOptions": 1.117417918753478,
+  "supportDirections": 1.0322760155815247,
+  "restAdequatePct": 99.6661101836394,
+  "widthM": 48.75831942125768,
+  "sharpReversePct": 0.15626526027932416,
+  "offsides": 1
+}

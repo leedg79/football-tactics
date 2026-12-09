@@ -1,4 +1,4 @@
-// 능력치 정의 (1~120)
+// 기본 능력치 0~100, 추가 보너스 별도
 export const ATTR_GROUPS = [
   { id: 'tech', label: '기술', keys: [
     ['passing','패스'],['technique','기술'],['dribbling','드리블'],['firstTouch','퍼스트터치'],['finishing','골 결정력'],
@@ -17,7 +17,7 @@ export const ATTR_GROUPS = [
 ];
 export const ATTR_LABEL = Object.fromEntries(ATTR_GROUPS.flatMap(g => g.keys));
 export const ATTR_KEYS = ATTR_GROUPS.flatMap(g => g.keys.map(k => k[0]));
-export const ATTR_MIN = 1, ATTR_MAX = 120;
+export const ATTR_MIN = 0, ATTR_MAX = 100;
 
 // 포지션 라인별 핵심 능력치 가중치 (OVR 계산과 생성에 사용)
 export const KEY_ATTRS = {
@@ -53,4 +53,16 @@ export function overall(attrs, pos) {
   let s = 0, t = 0;
   for (const k in w) { s += (attrs[k] || 0) * w[k]; t += w[k]; }
   return Math.round(s / t);
+}
+
+// Legacy saves have no marker. Preserve identity, tactics and records.
+export const effectiveAttr = (p,k) => (p.attrs[k] ?? 0) * (p.attrScale === 100 ? 1 : 100/120) + (p.bonusAttrs?.[k] ?? 0);
+export const effectiveAttrs = p => Object.fromEntries(ATTR_KEYS.map(k=>[k,effectiveAttr(p,k)]));
+export const playerOverall = (p,pos=p.pos) => overall(effectiveAttrs(p),pos);
+export function migratePlayer(p) {
+  if(p.attrScale===100) return p;
+  const convert = a => Object.fromEntries(ATTR_KEYS.map(k=>[k,Math.max(0,Math.min(100,Math.round((a?.[k]??0)*100/120)))]));
+  const attrs=convert(p.attrs);
+  p.base=convert(p.base??p.attrs); p.attrs=attrs; p.attrScale=100; p.bonusAttrs={...p.bonusAttrs};
+  return p;
 }

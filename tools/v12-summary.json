@@ -1,0 +1,116 @@
+{
+  "normal": {
+    "matches": 10,
+    "sample_attempts": 112,
+    "sample_success": 70,
+    "rate": 0.625,
+    "role_counts": {
+      "윙어/IF": [
+        59,
+        33
+      ],
+      "스트라이커": [
+        6,
+        3
+      ],
+      "미드필더": [
+        45,
+        32
+      ],
+      "수비수": [
+        2,
+        2
+      ]
+    },
+    "mean_end_condition": 61.49090909090909,
+    "tactics": {
+      "mixed": {
+        "matches": 5,
+        "team_means": {
+          "passes": 201.5,
+          "completed": 157.8,
+          "forward": 51.2,
+          "back": 48.8,
+          "tackles": 13.3,
+          "won": 9.0,
+          "foul": 2.5
+        },
+        "pass_success": 0.7831265508684864,
+        "forward_rate": 0.2540942928039702,
+        "tackle_success": 0.6766917293233082
+      },
+      "short": {
+        "matches": 5,
+        "team_means": {
+          "passes": 260.7,
+          "completed": 209.8,
+          "forward": 97.6,
+          "back": 60.6,
+          "tackles": 16.1,
+          "won": 11.0,
+          "foul": 2.6
+        },
+        "pass_success": 0.8047564250095895,
+        "forward_rate": 0.37437667817414655,
+        "tackle_success": 0.6832298136645962
+      }
+    }
+  },
+  "elite": {
+    "matches": 10,
+    "sample_attempts": 128,
+    "sample_success": 104,
+    "rate": 0.8125,
+    "role_counts": {
+      "미드필더": [
+        24,
+        13
+      ],
+      "윙어/IF": [
+        145,
+        111
+      ],
+      "수비수": [
+        6,
+        4
+      ],
+      "스트라이커": [
+        3,
+        1
+      ]
+    },
+    "mean_end_condition": 60.65909090909091,
+    "tactics": {
+      "mixed": {
+        "matches": 5,
+        "team_means": {
+          "passes": 204.0,
+          "completed": 159.5,
+          "forward": 50.2,
+          "back": 54.0,
+          "tackles": 13.8,
+          "won": 8.8,
+          "foul": 2.9
+        },
+        "pass_success": 0.7818627450980392,
+        "forward_rate": 0.246078431372549,
+        "tackle_success": 0.6376811594202898
+      },
+      "short": {
+        "matches": 5,
+        "team_means": {
+          "passes": 269.7,
+          "completed": 215.3,
+          "forward": 98.7,
+          "back": 63.2,
+          "tackles": 15.2,
+          "won": 9.6,
+          "foul": 3.4
+        },
+        "pass_success": 0.7982944011865035,
+        "forward_rate": 0.3659621802002225,
+        "tackle_success": 0.631578947368421
+      }
+    }
+  }
+}

@@ -37,23 +37,23 @@ export const EMBLEM = `<img src="./icons/icon-64.png" width="36" height="36" alt
 export function stars(v, size = 10) {
   let s = '';
   for (let i = 1; i <= 5; i++) {
-    const col = v >= i ? '#ffd54a' : v >= i - 0.5 ? '#ffd54a' : '#2b4870';
+    const col = v >= i ? '#a5e4d3' : v >= i - 0.5 ? '#a5e4d3' : '#41576a';
     const op = v >= i ? 1 : v >= i - 0.5 ? 0.5 : 1;
     s += `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" fill="${col}" fill-opacity="${op}"/></svg>`;
   }
   return `<span class="stars" role="img" aria-label="적합도 ${v}">${s}</span>`;
 }
 
-export const POS_COLOR = { GK: '#f2b13a', DF: '#4aa3ff', MF: '#43c27a', FW: '#ff6b6b' };
+export const POS_COLOR = { GK: '#b6b1c8', DF: '#91aec3', MF: '#a0c5b0', FW: '#d6a2aa' };
 export function posBadge(pos, line) {
-  const c = POS_COLOR[line] || '#5b9dff';
+  const c = POS_COLOR[line] || '#b3a5f1';
   return `<span class="badge" style="background:${c}26;border-color:${c}88;color:${c}">${esc(pos)}</span>`;
 }
 export function dutyTag(d) {
-  const m = { att: ['공격적', '#ff9f5a'], bal: ['균형', '#d2dcea'], def: ['수비적', '#5fd0ff'] }[d] || ['-', '#8ea0ba'];
+  const m = { att: ['공격적', '#c5bdd8'], bal: ['균형', '#c8d1d8'], def: ['수비적', '#a6b5d0'] }[d] || ['-', '#96a6b3'];
   return `<span class="tag" style="background:${m[1]}22;color:${m[1]}">${m[0]}</span>`;
 }
-export function attrColor(v) { return v >= 105 ? '#ffd54a' : v >= 90 ? '#43c27a' : v >= 70 ? '#ffffff' : '#8ea0ba'; }
+export function attrColor(v) { return v >= 90 ? '#a5e4d3' : v >= 75 ? '#a0c5b0' : v >= 60 ? '#ffffff' : '#96a6b3'; }
 
 // 넘치는 글자는 먼저 크기를 줄이고(최소 min px), 그래도 넘치면 말줄임
 export function fitText(root, min = 8.5) {

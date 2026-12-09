@@ -43,11 +43,11 @@ export function roleWeights(role) {
 export function roleScore(player, roleId) {
   const role = ROLES[roleId]; if (!role) return 0;
   const w = roleWeights(role); let s = 0, t = 0;
-  for (const k in w) { s += player.attrs[k] * w[k]; t += w[k]; }
+  for (const k in w) { s += (player.attrs[k]+(player.bonusAttrs?.[k]||0)*(player.attrScale===100?1:1.2)) * w[k]; t += w[k]; }
   return s / t;
 }
 export function roleStars(player, roleId) {
-  return clamp(Math.round(((roleScore(player, roleId) - 50) / 10) * 2) / 2, 0.5, 5);
+  return clamp(Math.round(((roleScore(player, roleId) * (player.attrScale===100?1.2:1) - 50) / 10) * 2) / 2, 0.5, 5);
 }
 export function bestRoles(player, pos, backCount = 4, isCentre = true, n = 3) {
   return rolesForPos(pos, backCount, isCentre)
@@ -59,7 +59,7 @@ export function bestRoles(player, pos, backCount = 4, isCentre = true, n = 3) {
 export function profAt(player, pos) { return player.prof[posGroup(pos)] || 1; }
 export function profLevel(v) { return v >= 18 ? '숙련' : v >= 15 ? '우수' : v >= 12 ? '보통' : v >= 8 ? '미흡' : '불가'; }
 export function effectiveOvr(player, pos) {
-  const base = overall(player.attrs, pos);
+  const base = overall(Object.fromEntries(Object.entries(player.attrs).map(([k,v])=>[k,v+(player.bonusAttrs?.[k]||0)*(player.attrScale===100?1:1.2)])), pos);
   const pr = profAt(player, pos);
   return Math.round(base * (pr >= 18 ? 1 : pr >= 15 ? 0.96 : pr >= 12 ? 0.9 : pr >= 8 ? 0.8 : 0.65));
 }
@@ -200,7 +200,7 @@ export function effectiveSliders(t, i, player) {
   e.overlap = t.detail[i]?.overlap || role.overlap;
 
   if (t.free[i] && !isGk) {
-    const a = player.attrs, avg = (...ks) => ks.reduce((s, k) => s + a[k], 0) / ks.length;
+    const a = player.attrs, avg = (...ks) => ks.reduce((s, k) => s + a[k] + (player.bonusAttrs?.[k]||0)*(player.attrScale===100?1:1.2), 0) / ks.length;
     const to5 = v => clamp(1 + (v - 50) / 15, 1, 5);
     e.attack = to5(avg('offTheBall', 'workRate')); e.defend = to5(avg('teamwork', 'workRate')); e.press = to5(avg('aggression', 'workRate'));
     e.runs = to5(avg('offTheBall', 'anticipation')); e.drop = to5(avg('vision', 'firstTouch')); e.passRisk = to5(avg('flair', 'vision'));
@@ -329,7 +329,22 @@ export function phasePositions(t, players) {
     const rows = table[shapeName];
     const pts = shapePoints(rows, mode);
     const outIdx = out.map((o, i) => i).filter(i => slots[i].pos !== 'GK');
-    const cost = outIdx.map(i => pts.map(p => Math.hypot(out[i][mode].x - p.x, (out[i][mode].y - p.y) * 1.3)));
+    const cost = outIdx.map(i => pts.map(p => {
+      let c=Math.hypot(out[i][mode].x-p.x,(out[i][mode].y-p.y)*1.3);
+      if(mode==='att' && rows.at(-1)===5){
+        const role=ROLES[t.roles[i]], front=p.x>80;
+        if(!front && (role.name==='메짤라'||role.name==='인사이드 포워드'||role.name==='윙어'||role.name==='윙백'||role.group==='ST')) c+=24;
+        if(front && (role.name==='박스투박스'||role.name==='중앙 MF') ) c+=18;
+      }
+      if(mode==='att' && rows.at(-1)>=4 && p.x>80){
+        const role=ROLES[t.roles[i]], wide=Math.abs(p.y-34)>19, middle=Math.abs(p.y-34)<5;
+        if(role.name==='윙어') c+=wide? -12:15;
+        if(role.name==='메짤라'||role.name==='인사이드 포워드'||role.name==='인버티드 윙어') c+=wide||middle?28:-18;
+        if(role.group==='ST') c+=wide?22:middle?-14:0;
+        if(/윙백/.test(role.name)&&!role.name.includes('인버티드'))c+=wide?-20:25;
+      }
+      return c;
+    }));
     const asg = hungarian(cost);
     // 줄 번호
     const rowOf = []; rows.forEach((c, r) => { for (let k = 0; k < c; k++) rowOf.push(r); });
@@ -343,7 +358,7 @@ export function phasePositions(t, players) {
       const diff = Math.abs(autoRow - rowOf[asg[k]]);
       const moved = Math.hypot(out[i][mode].x - nx, out[i][mode].y - ny);
       if (diff >= 2 || (diff === 1 && moved > 14)) msgs.push({ mode, slot: i, sev: diff >= 2 ? 'severe' : 'minor', moved: Math.round(moved) });
-      out[i][mode] = { x: clamp(nx, 10, 92), y: clamp(ny, 3, 65) };
+      out[i][mode] = { x: clamp(nx, 10, 92), y: clamp(ny, 3, 65), ...(mode==='att' ? {lane: rowOf[asg[k]]===rows.length-1 ? (Math.abs(p.y-34)>19?'W':Math.abs(p.y-34)>4?'H':'C') : 'M'} : {}) };
     });
   }
   return { slots, pos: out, eff, msgs, notes, auto: { att: autoA.name, def: autoD.name } };
@@ -368,7 +383,7 @@ export function tacticMetrics(t, players) {
   const load = eff.reduce((s, e, i) => s + (slots[i].pos === 'GK' ? 0 : (e.attack + e.defend + e.press) / 3), 0) / 10;
   const defs = players.filter((p, i) => /^D|WB/.test(slots[i].pos) && slots[i].pos !== 'GK');
   const defPace = defs.reduce((s, p) => s + (p.attrs.pace + p.attrs.acceleration) / 2, 0) / Math.max(1, defs.length);
-  const behind = (t.team.line - 1) * 18 + (t.team.offsideTrap ? 6 : 0) - (defPace - 70);
+  const behind = (t.team.line - 1) * 18 + (t.team.offsideTrap ? 6 : 0) - (defPace - (players[0]?.attrScale===100?70/1.2:70));
   return {
     rest, restLevel: rest >= 5 ? 'ok' : rest === 4 ? 'warn' : 'bad',
     transition: trans, transLevel: trans < 26 ? 'ok' : trans < 32 ? 'warn' : 'bad',

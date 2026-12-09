@@ -12,7 +12,7 @@ import { ROLES } from '../../data/roles.js';
 let rp = null;
 export function leave() { if (rp) { rp.destroy(); rp = null; } }
 const TABS = [['summary', '요약'], ['players', '선수'], ['network', '패스 네트워크'], ['passmap', '패스맵'], ['shots', '슈팅맵'], ['heatmap', '히트맵'], ['control', '공간 지배력'], ['replay', '리플레이'], ['check', '전술 검증']];
-const TEAM_COL = ['#3b82f6', '#ff5a5a'];
+const TEAM_COL = ['#527f87', '#ff5a5a'];
 const L = 105, W = 68;
 
 // ── 공통 ──
@@ -139,11 +139,11 @@ function passmap(app, log) {
   const player = app.ui.pmPlayer === '' || app.ui.pmPlayer == null ? null : +app.ui.pmPlayer;
   const arr = passArrows(log, ti, { filter, result, player, half });
   const { s: lines, X, Y } = pitchLines(PW, PH);
-  const okC = ti === 0 ? '#7fb3ff' : '#ff6b6b';
+  const okC = ti === 0 ? '#86aeb5' : '#d6a2aa';
   let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스맵"><defs>
     <marker id="pa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${okC}"/></marker>
     <marker id="pf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9c6d8"/></marker></defs>${lines}`;
-  if (filter === 'final3') { const fx = ti === 0 ? X(70) : X(35); svg += `<line x1="${fx}" y1="${Y(0)}" x2="${fx}" y2="${Y(W)}" stroke="#ffd54a" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>`; }
+  if (filter === 'final3') { const fx = ti === 0 ? X(70) : X(35); svg += `<line x1="${fx}" y1="${Y(0)}" x2="${fx}" y2="${Y(W)}" stroke="#c8bce9" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>`; }
   for (const a of arr) svg += `<line x1="${X(a.x1).toFixed(1)}" y1="${Y(a.y1).toFixed(1)}" x2="${X(a.x2).toFixed(1)}" y2="${Y(a.y2).toFixed(1)}" stroke="${a.ok ? okC : '#b9c6d8'}" stroke-width="${a.ok ? 1.8 : 1.2}" ${a.ok ? '' : 'stroke-dasharray="3 3" opacity="0.7"'} marker-end="url(#${a.ok ? 'pa' : 'pf'})"/>`;
   svg += '</svg>';
   const ok = arr.filter(a => a.ok).length;

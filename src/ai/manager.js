@@ -26,11 +26,13 @@ export function chooseFormation(team, seed = 7) {
   return best.name;
 }
 
-export function teamInstructionsFor(color) {
+export function teamInstructionsFor(color, rng = makeRng(1)) {
   const t = { ...DEFAULT_TEAM_INSTR };
   const { line, style } = color;
-  if (line === 'att') Object.assign(t, { line: 4, pressLine: 'high', pressIntensity: 4, shootPref: 4, attWidth: 4, onLoss: 'counterpress', runsBehind: true });
-  if (line === 'def') Object.assign(t, { line: 2, pressLine: 'low', pressIntensity: 2, onLoss: 'regroup', onWin: 'counter', directness: 4, attWidth: 3 });
+  // 공격 폭·템포는 팀마다 무작위(2~4)
+  t.attWidth = 2 + Math.floor(rng.next() * 3); t.tempo = 2 + Math.floor(rng.next() * 3);
+  if (line === 'att') Object.assign(t, { line: 4, pressLine: 'high', pressIntensity: 4, shootPref: 4, onLoss: 'counterpress', runsBehind: true });
+  if (line === 'def') Object.assign(t, { line: 2, pressLine: 'low', pressIntensity: 2, onLoss: 'regroup', onWin: 'counter', directness: 4 });
   if (style === 'possession') Object.assign(t, { buildUp: 'short', tempo: 2, directness: 2, onWin: 'keep', gkDist: 'short', creative: true });
   if (style === 'counter') Object.assign(t, { tempo: 5, directness: 5, onWin: 'counter', runsBehind: true, gkDist: 'long', buildUp: 'long' });
   if (style === 'press') Object.assign(t, { pressLine: 'high', pressIntensity: 5, onLoss: 'counterpress', line: Math.max(t.line, 4), triggers: ['backPass', 'badTouch', 'sidePass'] });
@@ -38,22 +40,24 @@ export function teamInstructionsFor(color) {
   return t;
 }
 
+// 임무 배분: 균형 = 공격 임무 3명·수비 임무 3명, 수비형 = 수비 +1·공격 −1, 공격형 = 반대(나머지는 균형)
+function assignDuties(t, line) {
+  const slots = slotsOf(t.formation);
+  const can = (i, d) => !!ROLES[t.roles[i]]?.duties.includes(d);
+  const nAtt = line === 'att' ? 4 : line === 'def' ? 2 : 3, nDef = line === 'att' ? 2 : line === 'def' ? 4 : 3;
+  const field = slots.map((s, i) => ({ i, x: s.x })).filter(o => slots[o.i].pos !== 'GK');
+  t.duties = slots.map((s, i) => (can(i, 'bal') ? 'bal' : ROLES[t.roles[i]]?.duties[0] || 'bal'));
+  let a = 0; for (const o of [...field].sort((p, q) => q.x - p.x)) { if (a >= nAtt) break; if (can(o.i, 'att')) { t.duties[o.i] = 'att'; a++; } }
+  let d = 0; for (const o of [...field].sort((p, q) => p.x - q.x)) { if (d >= nDef) break; if (t.duties[o.i] !== 'att' && can(o.i, 'def')) { t.duties[o.i] = 'def'; d++; } }
+}
+
 export function aiTactic(team, seed = 7) {
   const form = chooseFormation(team, seed);
-  const prefer = team.teamColor.line === 'att' ? 'att' : team.teamColor.line === 'def' ? 'def' : null;
+  const line = team.teamColor.line;
+  const prefer = line === 'att' ? 'att' : line === 'def' ? 'def' : null;
   const t = makeTactic(team, form, prefer);
-  fillDuties(t, prefer || 'bal');
-  // 수비형 팀이라도 전원 '수비' 임무는 아님: 공격 자원은 균형 이상, 풀백 1명·중앙 미드 최대 2명은 균형
-  if (prefer === 'def') {
-    let fb = 0, cm = 0;
-    t.roles.forEach((r, i) => {
-      const R = ROLES[r]; if (!R || !R.duties.includes('bal')) return;
-      if (['ST', 'W', 'AM', 'WM'].includes(R.group) && t.duties[i] === 'def') t.duties[i] = 'bal';
-      else if ((R.group === 'FB' || R.group === 'WB') && fb < 1) { t.duties[i] = 'bal'; fb++; }
-      else if (R.group === 'CM' && cm < 2) { t.duties[i] = 'bal'; cm++; }
-    });
-  }
-  t.team = teamInstructionsFor(team.teamColor);
+  assignDuties(t, line);
+  t.team = teamInstructionsFor(team.teamColor, makeRng(seed * 7 + 3));
   t.name = 'AI 전술';
   return t;
 }

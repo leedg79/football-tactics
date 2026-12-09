@@ -1,7 +1,7 @@
 // 앱 셸 — 상태, 화면 전환, 저장
 import { migratePlayer } from './data/attributes.js';
 import { makeTeam, mirrorTeam } from './data/generator.js';
-import { makeTactic, fillDuties } from './tactics/resolve.js';
+import { makeTactic, fillDuties, autoLineup } from './tactics/resolve.js';
 import { aiTactic } from './ai/manager.js';
 import { loadState, saveState } from './save/store.js';
 import { esc, I, EMBLEM, fitText } from './ui/dom.js';
@@ -38,7 +38,7 @@ export const app = {
   root: null,
   get tactic() { return this.state.our.tactics[this.state.our.active]; },
   set tactic(t) { this.state.our.tactics[this.state.our.active] = t; },
-  save() { saveState(this.state); },
+  save() { return saveState(this.state); },
   go(screen, extra = {}) { if (screen !== this.ui.screen) SCREENS[this.ui.screen].leave?.(this); Object.assign(this.ui, { screen, sheet: null, editing: null }, extra); this.render(); },
   toast(msg, ms = 1800) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
@@ -135,6 +135,9 @@ export function boot() {
     if (!a || a.disabled) return;
     if (a.dataset.a === 'tacMenu') { app.ui.sheet = 'tacMenu'; return app.render(); }
     if (a.dataset.a === 'tacSel') { app.state.our.active = a.dataset.k; app.ui.sheet = null; app.save(); return app.render(); }
+    if (a.dataset.a === 'tacSave') { const o = app.state.our, list = (app.state.savedTactics ||= []); const nm = (app.root.querySelector('#tacName')?.value || '').trim() || `${o.tactics[o.active].formation} ${list.length + 1}`; list.unshift({ id: Date.now().toString(36), name: nm.slice(0, 30), at: Date.now(), tactic: JSON.parse(JSON.stringify(o.tactics[o.active])) }); app.save(); app.toast(`'${nm}' 전술을 저장했음`); return app.render(); }
+    if (a.dataset.a === 'tacLoad') { const o = app.state.our, r = (app.state.savedTactics || []).find(x => x.id === a.dataset.id); if (!r) return; const t = JSON.parse(JSON.stringify(r.tactic)); const ids = new Set(o.players.map(p => p.id)); if (!t.lineup.every(id => ids.has(id)) || new Set(t.lineup).size !== t.lineup.length) t.lineup = autoLineup(o, t.formation); t.name = `${a.dataset.k} ${r.name}`; o.tactics[a.dataset.k] = t; app.save(); app.toast(`'${r.name}' 전술을 ${a.dataset.k}에 불러왔음`); return app.render(); }
+    if (a.dataset.a === 'tacDel') { const r = (app.state.savedTactics || []).find(x => x.id === a.dataset.id); if (!r || !confirm(`'${r.name}' 전술을 삭제할까?`)) return; app.state.savedTactics = app.state.savedTactics.filter(x => x !== r); app.save(); return app.render(); }
     if (a.dataset.a === 'tacCopy') { const o = app.state.our; o.tactics[a.dataset.k] = { ...JSON.parse(JSON.stringify(o.tactics[o.active])), name: o.tactics[a.dataset.k].name }; app.save(); app.toast(`${o.active} 전술을 ${a.dataset.k}로 복사했음`); return app.render(); }
     app.act(a.dataset.a, a.dataset, ev);
   });
@@ -152,5 +155,9 @@ export function tacMenuSheet(app) {
   const rows = ['A', 'B', 'C'].map(k => `<div style="display:flex;align-items:center;gap:8px;padding:4px 0">
     <button class="btn ${o.active === k ? 'pri' : ''}" data-a="tacSel" data-k="${k}" style="flex:1;justify-content:flex-start">${esc(o.tactics[k].name)} · ${esc(o.tactics[k].formation)}</button>
     ${o.active !== k ? `<button class="btn sm" data-a="tacCopy" data-k="${k}">${o.active} → ${k} 복사</button>` : '<span class="lbl" style="width:86px;text-align:center">사용 중</span>'}</div>`).join('');
-  return `<div class="sheet-bg" data-a="closeSheet"><div class="sheet" data-a="noop" style="max-width:520px;border-radius:14px;margin-bottom:auto;margin-top:50px"><div class="grab"></div><h2>전술 프리셋 <span class="lbl">A 기본 · B 리드 시 · C 추격 시</span></h2>${rows}</div></div>`;
+  const saved = (app.state.savedTactics || []).map(r => `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--line)"><span class="ell" style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="lbl">${esc(r.tactic.formation)}</span></span>${['A', 'B', 'C'].map(k => `<button class="btn sm" data-a="tacLoad" data-id="${r.id}" data-k="${k}">${k}로</button>`).join('')}<button class="btn sm" data-a="tacDel" data-id="${r.id}">삭제</button></div>`).join('') || '<span class="lbl dim">저장한 전술이 없음</span>';
+  return `<div class="sheet-bg" data-a="closeSheet"><div class="sheet" data-a="noop" style="max-width:560px;border-radius:14px;margin-bottom:auto;margin-top:30px"><div class="grab"></div><h2>전술 프리셋 <span class="lbl">A 기본 · B 리드 시 · C 추격 시</span></h2>${rows}
+    <h2 style="margin-top:8px">전술 저장 · 불러오기 <span class="lbl">포메이션·역할·임무·팀 지시·선발</span></h2>
+    <div style="display:flex;gap:6px;align-items:center;padding:2px 0 6px"><input class="inl" id="tacName" maxlength="30" placeholder="전술 이름" style="flex:1;height:28px"><button class="btn pri" data-a="tacSave">${o.active} 전술 저장</button></div>
+    <div class="scroll" style="max-height:130px">${saved}</div></div></div>`;
 }

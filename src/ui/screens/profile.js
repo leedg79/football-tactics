@@ -78,8 +78,7 @@ function header(app, c) {
     ? `<input class="inl num" style="width:38px;height:38px;border-radius:50%;text-align:center;font-size:17px;font-weight:700" inputmode="numeric" maxlength="2" value="${esc(dv(app, 'number', p.number))}" data-i="draft" data-d="number" data-k="metaKey" data-blur="metaBlur" data-f="number" aria-label="등번호">`
     : `<button ${editable ? 'data-a="editMeta" data-f="number"' : 'disabled'} aria-label="등번호 ${p.number}${editable ? ' 수정' : ''}" style="position:relative;flex:none;padding:0;border:0;background:none"><span class="tok pl" style="position:static;transform:none;width:38px;height:38px;font-size:17px">${p.number}</span>${editable ? `<span style="position:absolute;right:-5px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:#242a39;border:1px solid #41495e;color:var(--sub);display:flex;align-items:center;justify-content:center">${I.pencil}</span>` : ''}</button>`;
   const name = e && e.k === 'name'
-    ? `<span style="display:flex;align-items:center;gap:4px"><input class="inl" style="width:58px;height:22px" value="${esc(dv(app, 'lastName', p.lastName))}" data-i="draft" data-d="lastName" data-k="nameKey" data-f="lastName" aria-label="성" placeholder="성"><input class="inl" style="width:90px;height:22px" value="${esc(dv(app, 'firstName', p.firstName))}" data-i="draft" data-d="firstName" data-k="nameKey" data-f="firstName" aria-label="이름" placeholder="이름">
-       <label class="lbl" style="display:flex;align-items:center;gap:3px"><input type="checkbox" data-c="foreign" ${p.foreign ? 'checked' : ''}>외국인</label><button class="btn sm pri" data-a="nameOk">확인</button></span>`
+    ? `<span style="display:flex;align-items:center;gap:4px"><input class="inl" style="width:160px;height:22px" maxlength="30" value="${esc(dv(app, 'name', fullName(p)))}" data-i="draft" data-d="name" data-k="nameKey" data-f="name" aria-label="이름" placeholder="이름"><button class="btn sm pri" data-a="nameOk">확인</button></span>`
     : `<span style="display:flex;align-items:center;gap:6px;min-width:0"><button ${editable ? 'data-a="editMeta" data-f="name"' : 'disabled'} class="${editable ? 'editable' : ''} ell" data-fit style="font-size:17px;font-weight:700;min-width:0;max-width:220px;text-align:left;${editable ? '' : 'border:0;background:none;padding:0;color:#fff'}" title="${esc(fullName(p))}">${esc(fullName(p))}</button>${editable ? `<span style="color:var(--dim);display:flex">${I.pencil}</span>` : ''}${posBadge(showPos(p.pos), lineOfPos(p.pos))}</span>`;
   const height = e && e.k === 'height'
     ? `<input class="inl" style="width:46px;height:18px" inputmode="numeric" maxlength="3" value="${esc(dv(app, 'height', p.height))}" data-i="draft" data-d="height" data-k="metaKey" data-blur="metaBlur" data-f="height" aria-label="키">`
@@ -206,8 +205,8 @@ export const actions = {
   nameOk(app) {
     const { p } = ctx(app); const root = app.root;
     const val = f => String(root.querySelector(`input[data-f="${f}"]`)?.value ?? app.ui.draft?.[f] ?? '').trim();
-    const ln = val('lastName'), fn = val('firstName');
-    if (ln) p.lastName = ln.slice(0, 20); if (fn) p.firstName = fn.slice(0, 24);
+    const nm = val('name').replace(/\s+/g, ' ');
+    if (nm) p.name = nm.slice(0, 30);
     endEdit(app); app.save(); app.render();
   },
   foreign(app, ds) { const { p } = ctx(app); p.foreign = !!ds.checked; app.save(); },

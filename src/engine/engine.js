@@ -115,7 +115,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       };
       e.scanEvery = Math.round(34 - 22 * n.vision - 6 * n.decisions);   // 고개 돌려 둘러보는 간격(틱)
       refresh(e); E.push(e);
-      roster.push({ idx: e.idx, team: ti, id: pl.id, name: pl.foreign ? `${pl.firstName[0]}. ${pl.lastName}` : `${pl.lastName}${pl.firstName}`, number: pl.number, pos, role: side.tactic.roles[slot], vmax: +e.vmax.toFixed(2) });
+      roster.push({ idx: e.idx, team: ti, id: pl.id, name: pl.name || (pl.foreign ? `${pl.firstName[0]}. ${pl.lastName}` : `${pl.lastName}${pl.firstName}`), number: pl.number, pos, role: side.tactic.roles[slot], vmax: +e.vmax.toFixed(2) });
     });
   });
   const squads = [E.filter(e => e.ti === 0), E.filter(e => e.ti === 1)];

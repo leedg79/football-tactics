@@ -93,9 +93,11 @@ export function makePlayer(rng, { pos, target, style = 'none', foreign = false, 
 // 표시용 이름: 한국 선수는 성+이름, 외국 선수는 "이니셜. 성"
 export function shortName(p) {
   if (!p) return '';
+  if (p.name) return p.name;
   return p.foreign ? `${p.firstName[0]}. ${p.lastName}` : `${p.lastName}${p.firstName}`;
 }
 export function fullName(p) {
+  if (p.name) return p.name;
   return p.foreign ? `${p.firstName} ${p.lastName}` : `${p.lastName}${p.firstName}`;
 }
 

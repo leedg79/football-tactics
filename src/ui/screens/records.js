@@ -4,7 +4,7 @@ import { topbar, tacMenuSheet } from '../../app.js';
 import { esc, I } from '../dom.js';
 import { matchesDB } from '../../save/store.js';
 import { teamStats, playerStats, tacticalCheck, passNetwork, shotList, passArrows, smoothHeat, controlGrid, controlSummary } from '../../analysis/stats.js';
-import { createReplay } from '../../replay/renderer.js';
+import { createReplay, attachScrub } from '../../replay/renderer.js';
 import { fmtClock } from './match.js';
 import { tacticMetrics } from '../../tactics/resolve.js';
 import { ROLES } from '../../data/roles.js';
@@ -105,14 +105,16 @@ function network(app, log) {
   const { s: lines, X, Y } = pitchLines(PW, PH);
   const col = TEAM_COL[ti], maxL = Math.max(1, ...net.links.map(l => l.n));
   const by = Object.fromEntries(net.nodes.map(n => [n.idx, n]));
-  let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스 네트워크"><defs><marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="${col}"/></marker></defs>${lines}`;
+  let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스 네트워크">${lines}`;
+  const rad = n => 9 + 5 * n.n / net.maxTouch;
   for (const l of [...net.links].sort((a, b) => a.n - b.n)) {
     const a = by[l.from], b = by[l.to]; if (!a.n || !b.n) continue;
     let x1 = X(a.x), y1 = Y(a.y), x2 = X(b.x), y2 = Y(b.y);
-    const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy) || 1, nx = -dy / d * 3, ny = dx / d * 3;
-    x1 += dx / d * 12 + nx; y1 += dy / d * 12 + ny; x2 -= dx / d * 15 - nx; y2 -= dy / d * 15 - ny;
-    const wdt = 1.2 + 5 * l.n / maxL;
-    svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-opacity="${(0.35 + 0.6 * l.n / maxL).toFixed(2)}" stroke-width="${wdt.toFixed(1)}" stroke-linecap="round" marker-end="url(#ah)"><title>${esc(a.name)} → ${esc(b.name)} ${l.n}회</title></line>`;
+    const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy) || 1;
+    if (d < rad(a) + rad(b) + 2) continue;
+    x1 += dx / d * rad(a); y1 += dy / d * rad(a); x2 -= dx / d * rad(b); y2 -= dy / d * rad(b);
+    const wdt = 1 + 8 * l.n / maxL;
+    svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-opacity="${(0.3 + 0.6 * l.n / maxL).toFixed(2)}" stroke-width="${wdt.toFixed(1)}" stroke-linecap="round"><title>${esc(a.name)} ↔ ${esc(b.name)} ${l.n}회 (${esc(a.name)}→${esc(b.name)} ${l.ab}회, ${esc(b.name)}→${esc(a.name)} ${l.ba}회)</title></line>`;
   }
   for (const n of net.nodes) {
     if (!n.n) continue;
@@ -122,10 +124,10 @@ function network(app, log) {
     svg += `<text x="${X(n.x)}" y="${Y(n.y) + r + 11}" text-anchor="middle" font-family="Noto Sans KR,sans-serif" font-size="10" fill="#fff" stroke="#00000099" stroke-width="2.5" paint-order="stroke">${esc(n.name)}</text>`;
   }
   svg += '</svg>';
-  const top = [...net.links].sort((a, b) => b.n - a.n).slice(0, 8).map(l => `<div style="display:flex;gap:6px;font-size:11px;height:18px;align-items:center"><span class="ell" style="flex:1">${esc(by[l.from].name)} → ${esc(by[l.to].name)}</span><b class="num">${l.n}</b></div>`).join('');
+  const top = [...net.links].sort((a, b) => b.n - a.n).slice(0, 8).map(l => `<div style="display:flex;gap:6px;font-size:11px;height:18px;align-items:center"><span class="ell" style="flex:1">${esc(by[l.from].name)} ↔ ${esc(by[l.to].name)}</span><b class="num">${l.n}</b></div>`).join('');
   const side = `<div class="card" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px">${teamSeg(app, log, 'nwTeam')}
     <span class="lbl">최소 패스 횟수</span>${segOf(app, 'nwMin', [[3, '3회'], [5, '5회'], [8, '8회'], [12, '12회']], 5)}
-    <span class="lbl" style="line-height:1.4">원 = 평균 볼 관여 위치, 색이 진할수록 관여 많음 · 화살표 = 패스 방향, 굵을수록 많음</span>
+    <span class="lbl" style="line-height:1.4">원 = 평균 볼 관여 위치, 색이 진할수록 관여 많음 · 선 = 두 선수 사이 패스(양방향 합계), 굵을수록 많음</span>
     <div class="scroll" style="flex:1;min-height:0">${top || '<span class="lbl dim">조건에 맞는 연결 없음</span>'}</div></div>`;
   return pitchBox(svg + dirTag(ti === 0 ? '공격 방향 →' : '← 공격 방향')) + side;
 }
@@ -174,7 +176,7 @@ function shots(app, log) {
   const col = TEAM_COL[ti];
   for (const sh of [...list].sort((a, b) => b.xg - a.xg)) {
     if (sh.x < L / 2) continue;
-    const r = 3 + Math.sqrt(sh.xg) * 15;
+    const r = 2.5 + Math.sqrt(sh.xg) * 28;
     svg += sh.goal
       ? `<circle cx="${X(sh.y).toFixed(1)}" cy="${Y(sh.x).toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.9" stroke="#fff" stroke-width="1.2"><title>골 · xG ${sh.xg.toFixed(2)}</title></circle>`
       : `<circle cx="${X(sh.y).toFixed(1)}" cy="${Y(sh.x).toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.1" stroke="${col}" stroke-width="1.5" ${sh.outcome === 'blocked' ? 'stroke-dasharray="2 2"' : ''}><title>${{ saved: '선방', off: '빗나감', blocked: '막힘' }[sh.outcome] || ''} · xG ${sh.xg.toFixed(2)}</title></circle>`;
@@ -253,11 +255,12 @@ function controlOverlay(log) {
 }
 
 // ── 리플레이 ──
+const RP_SPEEDS = [0.5, 1, 2, 4, 8, 16];
 function replayBar(app, log) {
   const marks = log.events.filter(e => e.type === 'goal' || e.type === 'shot').map(e => `<span class="mk" style="left:${e.t / log.ticks * 100}%;background:${e.type === 'goal' ? 'var(--yel)' : e.team ? '#ff9b9b' : '#c9bcff'};${e.type === 'goal' ? 'height:16px;top:2px;width:4px' : 'opacity:.7'}"></span>`).join('');
   return `<div style="flex:none;display:flex;align-items:center;gap:6px"><button class="btn icon" id="rpp" data-a="rpp" aria-label="재생">${I.play}</button><span id="rclock" class="num" style="width:44px;font-size:13px">0'</span>
     <div class="timeline" id="tl" style="flex:1">${marks}<span class="pos" id="tlpos" style="left:0"></span></div>
-    <div class="seg" style="width:170px">${[1, 2, 4, 8].map(s => `<button class="${(app.ui.rpSpeed || 2) === s ? 'on' : ''}" data-a="rspeed" data-s="${s}">${s}×</button>`).join('')}</div></div>`;
+    <label class="sl big" style="width:170px;flex:none"><span class="nm">속도</span><input type="range" id="rspd" min="0" max="${RP_SPEEDS.length - 1}" step="1" value="${Math.max(0, RP_SPEEDS.indexOf(app.ui.rpSpeed || 2))}" aria-label="재생 속도"><b id="rspdv">${app.ui.rpSpeed || 2}×</b></label></div>`;
 }
 function replayView(app, log) {
   const hl = log.events.filter(e => e.type === 'goal' || (e.type === 'shot' && e.xg > 0.15)).map(e => `<button class="btn sm" data-a="jump" data-f="${Math.max(0, Math.floor(e.t / log.frameEvery) - 75)}" style="justify-content:flex-start;width:100%">${fmtClock(log, e.t / log.frameEvery)} ${e.type === 'goal' ? '⚽ 골' : '슈팅'} · <span class="ell">${esc(log.roster[e.p].name)}</span></button>`).join('');
@@ -323,8 +326,9 @@ export function after(app, root) {
       onFrame: f => { app.ui.rpFrame = f; const p = root.querySelector('#tlpos'); if (p) p.style.left = (f / log.nFrames * 100) + '%'; const c = root.querySelector('#rclock'); if (c) c.textContent = fmtClock(log, f); },
       onState: pl => { const b = root.querySelector('#rpp'); if (b) b.innerHTML = pl ? I.pause : I.play; },
     });
-    const tl = root.querySelector('#tl');
-    tl.addEventListener('pointerdown', ev => { const r = tl.getBoundingClientRect(); rp.seek((ev.clientX - r.left) / r.width * log.nFrames); });
+    attachScrub(root.querySelector('#tl'), rp, log.nFrames, f => { app.ui.rpFrame = f; const p = root.querySelector('#tlpos'); if (p) p.style.left = (f / log.nFrames * 100) + '%'; });
+    const sp = root.querySelector('#rspd');
+    if (sp) sp.addEventListener('input', () => { const v = RP_SPEEDS[+sp.value]; app.ui.rpSpeed = v; rp && rp.setSpeed(v); const b = root.querySelector('#rspdv'); if (b) b.textContent = v + '×'; });
   }
 }
 

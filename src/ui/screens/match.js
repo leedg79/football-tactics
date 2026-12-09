@@ -2,7 +2,7 @@
 import { topbar, tacMenuSheet } from '../../app.js';
 import { esc, I } from '../dom.js';
 import { playMatch } from '../../match/match.js';
-import { createReplay, clockAt } from '../../replay/renderer.js';
+import { createReplay, clockAt, attachScrub } from '../../replay/renderer.js';
 import { teamStats, playerStats } from '../../analysis/stats.js';
 import { matchesDB } from '../../save/store.js';
 import { TEAM_LINES, TEAM_STYLES } from '../../data/generator.js';
@@ -11,7 +11,7 @@ import { FORMATIONS, ATTACK_SHAPES, DEFEND_SHAPES } from '../../data/formations.
 import { changeFormation } from '../../tactics/resolve.js';
 
 let replay = null;
-const SPEEDS = [4, 8, 16, 32, 64];
+const SPEEDS = [2, 4, 8, 16, 32, 64];
 
 export function leave(app) { if (replay) { if (app) app.ui.liveFrame = replay.frame; replay.destroy(); replay = null; } }
 
@@ -62,13 +62,13 @@ export function render(app) {
   // 중계
   const log = app.matchLog;
   const sc = scoreAt(log, 0);
-  const speedSeg = SPEEDS.map(s => `<button class="${(ui.speed || 16) === s ? 'on' : ''}" data-a="speed" data-s="${s}">${s}×</button>`).join('');
   const right = `<div style="flex:none;width:236px;display:flex;flex-direction:column;gap:6px">
     <div class="card" style="padding:8px 10px;display:flex;flex-direction:column;gap:4px">
       <div style="display:flex;align-items:center;gap:6px"><span class="ell" style="flex:1;font-size:12px;font-weight:700;text-align:right">${esc(log.teams[0].name)}</span><b id="score" class="num" style="font-size:24px;color:var(--yel);white-space:nowrap">${sc[0]} - ${sc[1]}</b><span class="ell" style="flex:1;font-size:12px;font-weight:700">${esc(log.teams[1].name)}</span></div>
       <div style="display:flex;justify-content:center;gap:8px" class="lbl"><span id="clock" class="num" style="font-size:14px;color:#fff">0'</span>${ui.calcMs ? `<span class="num" title="경기 계산에 걸린 시간">계산 ${(ui.calcMs / 1000).toFixed(1)}초</span>` : ''}</div></div>
     <div class="card scroll ev-list" id="feed" style="flex:1;min-height:0;padding:4px"></div>
-    <div class="seg">${speedSeg}</div>
+    <div class="timeline" id="mtl" aria-label="경기 진행 위치"><span class="pos" id="mtlpos" style="left:${((ui.liveFrame || 0) / log.nFrames * 100).toFixed(2)}%"></span></div>
+    <label class="sl big"><span class="nm">속도</span><input type="range" id="mspd" min="0" max="${SPEEDS.length - 1}" step="1" value="${Math.max(0, SPEEDS.indexOf(ui.speed || 16))}" aria-label="재생 속도"><b id="mspdv">${ui.speed || 16}×</b></label>
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
     <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>전술·지시</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
     ${app.live && app.live.shouts.length ? `<span class="lbl ell yel">지시: ${app.live.shouts.map(k => SHOUTS[k].label).join(' · ')}</span>` : ''}</div>`;
@@ -84,6 +84,7 @@ export function after(app, root) {
   replay = createReplay(cv, log, {
     start, speed: app.ui.speed || 16, scale: () => app.scale || 1,
     onFrame: f => {
+      const tp = root.querySelector('#mtlpos'); if (tp) tp.style.left = (f / log.nFrames * 100) + '%';
       const sec = Math.floor(clockAt(log, f));
       if (sec === lastSec) return; lastSec = sec;
       const s = scoreAt(log, f);
@@ -95,6 +96,15 @@ export function after(app, root) {
     onState: playing => { const b = root.querySelector('#pp'); if (b) b.innerHTML = playing ? `${I.pause}일시정지` : `${I.play}재생`; },
   });
   if (wasPlaying && app.ui.matchPhase === 'live') replay.play();
+  attachScrub(root.querySelector('#mtl'), replay, log.nFrames, f => {
+    app.ui.liveFrame = f; lastSec = -1;
+    const s = scoreAt(log, f), el = root.querySelector('#score'); if (el) el.textContent = `${s[0]} - ${s[1]}`;
+    const ck = root.querySelector('#clock'); if (ck) ck.textContent = fmtClock(log, f);
+    const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, f);
+    const tp = root.querySelector('#mtlpos'); if (tp) tp.style.left = (f / log.nFrames * 100) + '%';
+  });
+  const sp = root.querySelector('#mspd');
+  if (sp) sp.addEventListener('input', () => { const v = SPEEDS[+sp.value]; app.ui.speed = v; replay && replay.setSpeed(v); const b = root.querySelector('#mspdv'); if (b) b.textContent = v + '×'; });
 }
 
 

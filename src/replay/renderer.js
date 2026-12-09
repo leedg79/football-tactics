@@ -72,7 +72,7 @@ export function createReplay(canvas, log, opts = {}) {
     if (api.overlay) api.overlay(ctx, Math.round(frame), { X, Y, sx, sy, dpr });
     const f0 = Math.floor(frame), f1 = Math.min(log.nFrames - 1, f0 + 1), t = frame - f0;
     const F = log.frames, S = log.frameStride, o0 = f0 * S, o1 = f1 * S;
-    const R = Math.max(10 * dpr, 2.5 * sx);
+    const R = Math.max(8.5 * dpr, 2.1 * sx);
     // 선수 — 공 가진 선수는 맨 위에 그림
     const order = [...Array(22).keys()]; const own = F[o0 + 47]; if (own >= 0) { order.splice(order.indexOf(own), 1); order.push(own); }
     for (const i of order) {
@@ -96,7 +96,7 @@ export function createReplay(canvas, log, opts = {}) {
     }
     // 공
     const bx = lerp(F[o0 + 44], F[o1 + 44], t) / 10, by = lerp(F[o0 + 45], F[o1 + 45], t) / 10, bz = lerp(F[o0 + 46], F[o1 + 46], t) / 10;
-    const br = Math.max(5.5 * dpr, 1.05 * sx) * (1 + bz * 0.06);
+    const br = Math.max(4.3 * dpr, 0.8 * sx) * (1 + bz * 0.07);
     ctx.beginPath(); ctx.ellipse(X(bx) + bz * 1.2 * dpr, Y(by) + bz * 1.6 * dpr, br, br * 0.6, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
     ctx.beginPath(); ctx.arc(X(bx), Y(by) - bz * 1.2 * dpr, br, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 1.6 * dpr; ctx.strokeStyle = '#1b1533'; ctx.stroke();
     ctx.beginPath(); ctx.arc(X(bx), Y(by) - bz * 1.2 * dpr, br * 0.38, 0, Math.PI * 2); ctx.fillStyle = '#1b1533'; ctx.fill();
@@ -155,4 +155,15 @@ export function fmtClock(sec) {
   if (m >= 90) return `90+${m - 89}'`;
   if (m >= 45 && sec < 45 * 60 + 1) return `45'`;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+// 타임라인 끌기: 누른 채 좌우로 움직이면 그 시점으로 이동
+export function attachScrub(el, rp, nFrames, onSeek) {
+  if (!el || !rp) return;
+  let down = false;
+  const at = ev => { const r = el.getBoundingClientRect(); const f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * (nFrames - 1); rp.seek(f); onSeek && onSeek(f); };
+  el.addEventListener('pointerdown', ev => { down = true; try { el.setPointerCapture(ev.pointerId); } catch {} at(ev); });
+  el.addEventListener('pointermove', ev => { if (down) at(ev); });
+  const up = ev => { down = false; try { el.releasePointerCapture(ev.pointerId); } catch {} };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }

@@ -177,7 +177,7 @@ export function viewXY(log, ti, tick, x, y) {
   return ti === 0 ? [lx, ly] : [L - lx, W - ly];
 }
 
-// 패스 네트워크 — 방향 있는 연결(A→B, B→A 따로), 평균 터치 위치, 터치 수
+// 패스 네트워크 — 두 선수 사이 연결(A→B + B→A 합계, 방향별 횟수도 보관), 평균 터치 위치, 터치 수
 export function passNetwork(log, ti, minN = 5) {
   const nodes = log.roster.filter(r => r.team === ti).map(r => ({ idx: r.idx, name: r.name, number: r.number, pos: r.pos, x: 0, y: 0, n: 0, passes: 0 }));
   const by = Object.fromEntries(nodes.map(n => [n.idx, n]));
@@ -188,7 +188,7 @@ export function passNetwork(log, ti, minN = 5) {
     const [x, y] = viewXY(log, ti, e.t, e.x, e.y); a.x += x; a.y += y; a.n++; a.passes++;
     if (e.ok && by[e.r]) {
       const b = by[e.r]; const [x2, y2] = viewXY(log, ti, e.t, e.x2, e.y2); b.x += x2; b.y += y2; b.n++;
-      const k = `${e.p}>${e.r}`; links[k] = (links[k] || { from: e.p, to: e.r, n: 0 }); links[k].n++;
+      const lo = Math.min(e.p, e.r), hi = Math.max(e.p, e.r), k = `${lo}-${hi}`; const l = links[k] = (links[k] || { from: lo, to: hi, n: 0, ab: 0, ba: 0 }); l.n++; if (e.p === lo) l.ab++; else l.ba++;
     }
   }
   for (const n of nodes) if (n.n) { n.x /= n.n; n.y /= n.n; }

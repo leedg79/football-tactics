@@ -5,6 +5,7 @@ import { phasePositions, mismatchPenalty, profAt } from '../tactics/resolve.js';
 import { hungarian } from '../data/formations.js';
 import { ROLES } from '../data/roles.js';
 import { ATTR_KEYS } from '../data/attributes.js';
+import { P } from './params.js';
 
 const DT = 0.1, L = 105, W = 68, GH = 3.66, G = 9.81;
 const HALF_TICKS = 45 * 60 * 10;
@@ -91,6 +92,18 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   const possTeam = () => (B.owner >= 0 ? E[B.owner].ti : B.lastTeam);
   const fatigue = e => 0.82 + 0.18 * clamp(e.stam / 100, 0, 1);
   const goalX = ti => wx(ti, L);           // 공격 방향 골라인 (월드)
+  // 도달 시간(초): 반응 + 몸 돌리기 + 현재 속도에서 가속해 (x,y) 월드 지점의 r 안까지 닿는 시간
+  function reach(e, x, y, react = P.react0 + P.reactAnt * (1 - e.n.anticipation), r = 0) {
+    const dx = x - e.x, dy = y - e.y, d0 = Math.hypot(dx, dy), d = d0 - r;
+    if (d <= 0.05) return react * 0.5;
+    const ux = dx / d0, uy = dy / d0;
+    const a = e.acc * (1 + 0.4 * e.n.agility), vm = e.vmax * fatigue(e);
+    const v0 = clamp(e.vx * ux + e.vy * uy, -vm, vm);
+    const ta = (vm - v0) / a, da = (v0 + vm) / 2 * ta;
+    const run = d <= da ? (-v0 + Math.sqrt(v0 * v0 + 2 * a * d)) / a : ta + (d - da) / vm;
+    const turn = (1 - (e.fx * ux + e.fy * uy)) * 0.5 * P.turnT * (1.3 - e.n.agility);
+    return react + turn + run;
+  }
 
   // 오프사이드 라인 (로컬): 수비 팀의 뒤에서 두 번째 선수
   function secondLast(defTi, attTi) {
@@ -116,8 +129,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   }
 
   // 공 소유 가치 (로컬): 소유 자체 + 위협 + 전진 정도
-  const POSS = 0.03;
-  const V = (ti, X, Y) => POSS + 1.0 * threat(X, Y) + 0.0012 * X * (1 + (T[ti].inst.directness - 3) * 0.3);
+  const POSS = P.poss;
+  const V = (ti, X, Y) => POSS + 1.0 * threat(X, Y) + P.direct * X * (1 + (T[ti].inst.directness - 3) * 0.3);
   // 그 지점에서 공을 뺏겼을 때 손해: 소유 가치 + 상대 위협 + 우리 선수가 앞으로 많이 나가 있으면 역습 위험
   // 국면별 손해: 공 뒤(우리 골문 쪽) 우리 필드 선수 vs 그 앞에 남은 상대 공격수 → 수적 열세일수록, 지공일수록 크게
   function lossAt(ti, X, Y) {
@@ -304,8 +317,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         let pAir = 0;
         if (air) {
           const hs = clamp(13 + d * 0.22, 14, 27), Tf = d / hs;
-          const tR = Math.hypot(MX - PX, MY - PY) / (m.vmax * 0.85) + 0.15;
-          let tO = 1e9; for (const o of teamOf(opp)) tO = Math.min(tO, Math.hypot(lx(ti, o.x) - PX, ly(ti, o.y) - PY) / (o.vmax * 0.85) + 0.35 - 0.25 * o.n.anticipation);
+          const LX = wx(ti, PX), LY = wy(ti, PY);
+          const tR = reach(m, LX, LY, P.reactKnown, P.legR);
+          let tO = 1e9; for (const o of teamOf(opp)) tO = Math.min(tO, reach(o, LX, LY, undefined, P.legR));
           const contest = clamp(1 - (tO - Math.max(Tf, tR)) / 1.2, 0, 1);
           const pWin = sigmoid((tO - tR) * 2.5);
           const ctrlH = 0.7 + 0.25 * (0.5 * m.n.firstTouch + 0.3 * m.n.technique + 0.2 * m.n.composure);
@@ -395,8 +409,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const xg = xgAt(ti, e.x, e.y) * (1 - pressure * 0.45) * Math.pow(0.78, Math.min(screen, 4));
       const dist = Math.hypot(L - X, Y - 34);
       const longW = dist > 18 ? (0.25 + 0.45 * e.n.longShots) * (1 - pressure * 0.5) : 1;
-      const u = xg * (2.9 + 0.25 * (e.eff.shoot - 3)) * longW + (inst.shootPref - 3) * 0.008 + 0.06;
-      const thr = 0.1 - 0.012 * Math.min(e.drb || 0, 4) - 0.015 * (e.eff.shoot - 3) - (dist > 18 ? 0.065 * e.n.longShots : 0) - Math.min(0.05, 0.005 * (T[ti].chain || 0));
+      const u = xg * (P.shotK + 0.25 * (e.eff.shoot - 3)) * longW + (inst.shootPref - 3) * 0.008 + 0.06;
+      const thr = P.shotThr - 0.012 * Math.min(e.drb || 0, 4) - 0.015 * (e.eff.shoot - 3) - (dist > 18 ? 0.065 * e.n.longShots : 0) - Math.min(0.05, 0.005 * (T[ti].chain || 0));
       if (xg >= thr) opts.push({ kind: 'shoot', u: u + noise() });
     }
     // 크로스
@@ -429,12 +443,11 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         for (const o of teamOf(opp)) {
           const OX = lx(ti, o.x), OY = ly(ti, o.y);
           const t = clamp(((OX - X) * (QX - X) + (OY - Y) * (QY - Y)) / (Lc * Lc), 0, 1);
-          const dd = Math.hypot(OX - X - (QX - X) * t, OY - Y - (QY - Y) * t);
-          tO = Math.min(tO, dd / (o.vmax * 0.85) + 0.25 - 0.15 * o.n.anticipation - (t * tM));
+          tO = Math.min(tO, reach(o, wx(ti, X + (QX - X) * t), wy(ti, Y + (QY - Y) * t), undefined, P.legR) - t * tM);
           if (Math.hypot(OX - X, OY - Y) < 5) near++;
         }
-        const reach = sigmoid(tO * 4);
-        let succ = reach * 0.95 + (1 - reach) * take * 0.45 * Math.pow(0.8, near);
+        const first = sigmoid(tO * 4);
+        let succ = first * 0.95 + (1 - first) * take * 0.45 * Math.pow(0.8, near);
         let val = V(ti, QX, QY), k = 1;
         if (depth >= 2) {
           // 2단계: 도착 순간 주변 상대(그 사이 다가올 수 있는 상대 포함)
@@ -448,7 +461,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
           if (QX > 82 && Math.abs(QY - 34) < 18) optsN++;
           k *= optsN === 0 ? 0.75 : optsN === 1 ? 0.92 : 1.04;     // 하나뿐이면 강요된 선택
         }
-        const carrier = (e.roleName === '볼 플레잉 디펜더' || e.roleName === '리베로' || e.roleName === '와이드 CB' || e.roleName === '인버티드 풀백') && X < 62 && reach > 0.7 ? 0.006 : 0;
+        const carrier = (e.roleName === '볼 플레잉 디펜더' || e.roleName === '리베로' || e.roleName === '와이드 CB' || e.roleName === '인버티드 풀백') && X < 62 && first > 0.7 ? 0.006 : 0;
         const u = succ * val * k * (1 + 0.012 * (e.eff.dribble - 3)) * (X > 80 ? Math.pow(0.9, e.drb || 0) : 1) - (1 - succ) * lossHere + carrier + (e.isGk ? -1 : 0);
         if (!best || u > best.u) best = { kind: 'dribble', u, QX, QY };
       }
@@ -569,9 +582,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const t = clamp(((OX - X) * vx + (OY - Y) * vy) / dd, 0, 1.05);
       if (fromT > 0 && t > fromT && t < 0.85) continue;
       if (fromT > 0 && t >= 0.85) continue;            // 낙하지점 경합은 따로 계산
-      const ld = Math.hypot(OX - X - vx * t, OY - Y - vy * t);
       const ballT = t * d / 15 + 0.15;
-      const oppT = Math.max(0, ld - 0.8) / (5 + 2 * o.n.acceleration) + 0.25 + 0.2 * (1 - o.n.anticipation);
+      const oppT = reach(o, wx(ti, X + vx * t), wy(ti, Y + vy * t), undefined, P.legR);
       survive *= 1 - sigmoid((ballT - oppT) * 4 - 1.8) * (t > 0.9 ? 0.3 : 0.42);
     }
     return survive;
@@ -596,13 +608,13 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         let best = null, bt = 1e9;
         for (const e of teamOf(ti)) {
           if (e.isGk && lx(ti, px) > 18) continue;
-          const t = Math.hypot(e.x - px, e.y - py) / e.vmax - (B.pass && B.pass.to === e.idx ? 1.5 : 0);
+          const t = reach(e, px, py, B.pass && B.pass.to === e.idx ? 0 : undefined, P.legR) - (B.pass && B.pass.to === e.idx ? P.chaseBonus : 0);
           if (t < bt) { bt = t; best = e; }
         }
         chase[ti] = best ? { e: best, x: px, y: py } : null;
       }
     }
-    for (const ti of [0, 1]) {
+    for (const ti of ((tick / 3) | 0) % 2 ? [1, 0] : [0, 1]) {
       const inst = T[ti].inst, sh = T[ti].shout || {};
       const BX = lx(ti, bxw), BY = ly(ti, byw);
       const opp = 1 - ti;
@@ -618,7 +630,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         const counter = inst.onLoss === 'counterpress' && tick - T[ti].possSince < 50;
         if (BX < zone || counter) {
           const gsx = wx(ti, Math.max(0, BX - 2));
-          const cand = team.filter(e => !e.isGk && (counter || lx(ti, e.x) < BX + 3)).map(e => ({ e, d: Math.hypot(e.x - gsx, e.y - byw) })).sort((a, b) => a.d - b.d);
+          const cand = team.filter(e => !e.isGk && (counter || lx(ti, e.x) < BX + 3)).map(e => ({ e, d: Math.hypot(e.x - gsx, e.y - byw), t: reach(e, gsx, byw) })).sort((a, b) => a.t - b.t);
           const inten = inst.pressIntensity;
           const r = 9 + inten * 3 + (counter ? 8 : 0);
           if (cand[0] && cand[0].d < r + cand[0].e.eff.press * 2) pressers.push(cand[0].e);
@@ -812,7 +824,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
                 for (const b of blocked) { const t2 = clamp(((PMX - CX) * b.vx + (PMY - CY) * b.vy) / b.L2, 0.1, 0.9); if (Math.hypot(PMX - CX - b.vx * t2, PMY - CY - b.vy * t2) > 4) decoy = Math.max(decoy, 0.35 * (0.4 + 0.6 * e.n.teamwork) * foresee); }
               }
               // 도착 시간: 상대보다 먼저 그 자리에 닿으면 프리하게 받음
-              { const tMe = Math.hypot(c.X - lx(ti, e.x), c.Y - ly(ti, e.y)) / (e.vmax * 0.75); let tOp = 1e9; for (const o of teamOf(opp)) tOp = Math.min(tOp, Math.hypot(lx(ti, o.x) - c.X, ly(ti, o.y) - c.Y) / (o.vmax * 0.8)); arrive = tMe < tOp ? 0.15 * foresee : 0; }
+              { const CXw = wx(ti, c.X), CYw = wy(ti, c.Y); const tMe = reach(e, CXw, CYw, 0.1) * 1.07; let tOp = 1e9; for (const o of teamOf(opp)) tOp = Math.min(tOp, reach(o, CXw, CYw)); arrive = tMe < tOp ? 0.15 * foresee : 0; }
               const db = Math.hypot(c.X - CX, c.Y - CY);
               const supp = (e.eff.drop >= 3 || lineIdx(e) === 1) ? clamp(1 - Math.abs(db - 14) / 14, 0, 1) : clamp(1 - Math.abs(db - 22) / 22, 0, 1) * 0.5;
               let crowd = 0; for (const q of chosen) if (Math.hypot(q.X - c.X, q.Y - c.Y) < 8) crowd += 1;
@@ -1107,10 +1119,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         return;
       }
     }
-    for (const d of teamOf(1 - o.ti)) {
-      if (d.stun > 0 || d.isGk) continue;
-      const dist = d2(d, o);
-      if (dist > 1.7) continue;
+    // 동시 경합: 배열 순서가 아니라 가까운 수비수부터(같은 거리면 무작위) 도전
+    const near = teamOf(1 - o.ti).filter(d => d.stun <= 0 && !d.isGk && d2(d, o) <= 1.7).map(d => ({ d, k: d2(d, o) + rng.next() * 0.3 })).sort((a, b) => a.k - b.k).map(c => c.d);
+    for (const d of near) {
       const tempo = T[d.ti].inst.tackling === 'aggressive' ? 1.3 : T[d.ti].inst.tackling === 'careful' ? 0.7 : 1;
       const ownThird = lx(d.ti, o.x) < 30 ? 2 : 1;
       if (!rng.chance((0.07 + 0.07 * d.n.aggression + 0.015 * (d.eff.tackle - 3)) * tempo * ownThird)) continue;

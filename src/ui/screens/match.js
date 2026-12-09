@@ -66,7 +66,7 @@ export function render(app) {
   const right = `<div style="flex:none;width:236px;display:flex;flex-direction:column;gap:6px">
     <div class="card" style="padding:8px 10px;display:flex;flex-direction:column;gap:4px">
       <div style="display:flex;align-items:center;gap:6px"><span class="ell" style="flex:1;font-size:12px;font-weight:700;text-align:right">${esc(log.teams[0].name)}</span><b id="score" class="num" style="font-size:24px;color:var(--yel);white-space:nowrap">${sc[0]} - ${sc[1]}</b><span class="ell" style="flex:1;font-size:12px;font-weight:700">${esc(log.teams[1].name)}</span></div>
-      <div style="display:flex;justify-content:center;gap:8px" class="lbl"><span id="clock" class="num" style="font-size:14px;color:#fff">0'</span></div></div>
+      <div style="display:flex;justify-content:center;gap:8px" class="lbl"><span id="clock" class="num" style="font-size:14px;color:#fff">0'</span>${ui.calcMs ? `<span class="num" title="경기 계산에 걸린 시간">계산 ${(ui.calcMs / 1000).toFixed(1)}초</span>` : ''}</div></div>
     <div class="card scroll ev-list" id="feed" style="flex:1;min-height:0;padding:4px"></div>
     <div class="seg">${speedSeg}</div>
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
@@ -151,9 +151,11 @@ export const actions = {
       const setup = JSON.parse(JSON.stringify({ home: { team: { ...our, tactics: undefined }, tactic: app.tactic }, away: { team: opp, tactic: opp.tactic } }));
       app.matchSetup = { ...setup, seed: Math.floor(Math.random() * 1e9), changes: [] };
       app.live = { tactic: JSON.parse(JSON.stringify(app.tactic)), shouts: [] };
+      const t0 = performance.now();
       const log = await playMatch(setup.home, setup.away, { seed: app.matchSetup.seed,
         onProgress: p => { app.ui.simProgress = p; const b = document.getElementById('simbar'); if (b) b.style.width = Math.round(p * 100) + '%'; },
       });
+      app.ui.calcMs = performance.now() - t0;
       app.matchLog = log; app.ui.liveFrame = 0;
       await storeResult(app, log);
       app.ui.matchPhase = 'live';
@@ -188,7 +190,9 @@ export const actions = {
     app.ui.livePanel = false; app.ui.liveDraft = null;
     app.toast('이 시점부터 다시 계산하는 중…', 1500);
     try {
+      const t0 = performance.now();
       const nl = await playMatch(setup.home, setup.away, { seed: setup.seed, changes: setup.changes });
+      app.ui.calcMs = performance.now() - t0;
       app.matchLog = nl; app.ui.liveFrame = f; leave();
       await storeResult(app, nl, app.ui.lastMatchId);
       app.ui.matchPhase = 'live';

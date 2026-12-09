@@ -34,6 +34,47 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   const lagPos = (o, lag) => { if (B.dead || tick < 16) return [o.x, o.y]; const k = ((tick - clamp(lag, 0, 15)) % 16) * 44 + o.idx * 2; return [HP[k], HP[k + 1]]; };
   // 수비수가 상대 움직임을 보고 반응하기까지(틱): 예측·판단·집중력이 좋을수록 빠름 (0.2~0.8초)
   const reactLag = e => Math.round(2 + 6 * (1 - (0.4 * e.n.anticipation + 0.35 * e.n.decisions + 0.25 * e.n.concentration)));
+  // 주발·약발: 오른쪽(+Y)으로 보내면 왼발, 왼쪽(-Y)으로 보내면 오른발이 자연스러움, 정면이면 주발
+  const strongFoot = e => (e.footR >= e.footL ? 'R' : 'L');
+  const footLv = (e, f) => (f === 'R' ? e.footR : e.footL);
+  const kickFoot = (e, dxl, dyl) => ((e.footOver || 0) > tick ? strongFoot(e) : dyl > 0.3 * Math.abs(dxl) ? 'L' : dyl < -0.3 * Math.abs(dxl) ? 'R' : strongFoot(e));
+  // 공격 패턴 가중치: 공격 폭·방향 지시 → 측면 공격 / 하프스페이스 플레이메이킹 / 중앙 포스트업
+  const patW = ti => { const i = T[ti].inst, w = i.attWidth ?? 3, f = i.focus || 'mixed';
+    const sideF = f === 'wide' || f === 'left' || f === 'right';
+    return { side: clamp(1 + (w - 3) * 0.2 + (sideF ? 0.25 : 0) - (f === 'center' ? 0.3 : 0), 0.4, 1.4),
+             hs: clamp(1 - Math.abs(w - 3) * 0.08 + (f === 'mixed' || f === 'center' ? 0.1 : 0), 0.6, 1.2),
+             post: clamp(0.9 - (w - 3) * 0.2 + (f === 'center' ? 0.3 : 0), 0.4, 1.4) }; };
+  // 치고 달리기: 앞이 비면 공을 2~5m 앞으로 쳐 놓고 따라감, 수비수와 같은 선상이면 뒷공간으로 길게 쳐 스피드 경합
+  function tryKnock(e, tx, ty) {
+    if (B.inHands || B.setPiece || B.dead || tick < (e.knockT || 0)) return false;
+    const run = e.dribbleRun; if (run && run.kind === 'breakthrough' && !run.won) return false;
+    let ux = tx - e.x, uy = ty - e.y; const dd = Math.hypot(ux, uy); if (dd < 1) return false; ux /= dd; uy /= dd;
+    const sp = Math.max(0, e.vx * ux + e.vy * uy);
+    if (sp < 2.5) return false;
+    let block = [], free = 12;
+    for (const o of teamOf(1 - e.ti)) { const ox = o.x - e.x, oy = o.y - e.y, ah = ox * ux + oy * uy, lat = Math.abs(ox * uy - oy * ux);
+      if (ah > 0 && ah < 12 && lat < 2.5 + 0.35 * ah) { block.push({ o, ah }); free = Math.min(free, ah); } }
+    let Lk, race = false;
+    if (!block.length || free > 9) {
+      Lk = clamp(2 + 0.25 * (free - 6) + rng.next(), 2, 5) * (0.8 + 0.3 * e.n.dribbling);
+    } else if (block.length <= 2 && block[0].ah > 2 && block[0].ah < 9 && (block.length === 1 || block[1].ah > block[0].ah + 6) && !o_isGk(block[0].o)) {
+      const D = block[0].o, side = ((D.x - e.x) * uy - (D.y - e.y) * ux) > 0 ? -1 : 1;
+      const px = D.x + ux * 6 + (-uy) * side * 2.2, py = D.y + uy * 6 + ux * side * 2.2;
+      if (px < 1 || px > L - 1 || py < 1 || py > W - 1) return false;
+      const tA = reach(e, px, py, 0.05, 0.5), tD = reach(D, px, py, undefined, P.legR);
+      let tO = 9; for (const o of teamOf(1 - e.ti)) if (o !== D) tO = Math.min(tO, reach(o, px, py, undefined, P.legR));
+      if (!(tA < tD - 0.1 && tA < tO - 0.2)) return false;
+      if (!rng.chance(clamp(0.3 + 0.4 * e.n.flair + 0.6 * (e.n.pace + e.n.acceleration - D.n.pace - D.n.acceleration), 0.1, 0.8))) { e.knockT = tick + 10; return false; }
+      ux = (px - e.x); uy = (py - e.y); Lk = Math.hypot(ux, uy); ux /= Lk; uy /= Lk; race = true;
+    } else return false;
+    const vb = sp * 0.95 + Math.sqrt(3.6 * Lk) * (race ? 1.25 : 1);
+    B.owner = -1; B.x = e.x + ux * 0.5; B.y = e.y + uy * 0.5; B.vx = ux * vb; B.vy = uy * vb; B.vz = 0; B.z = 0;
+    B.lastTouch = e.idx; B.lastTeam = e.ti; B.ctrl = { idx: e.idx, t0: tick, until: tick + 45 };
+    e.noTouch = 2; e.knockRun = true; e.knockT = tick + 10 + Math.round(rng.next() * 4); e.tx = B.x + ux * Lk; e.ty = B.y + uy * Lk;
+    offBall[race ? 'knockRace' : 'knock'] = (offBall[race ? 'knockRace' : 'knock'] || 0) + 1;
+    return true;
+  }
+  const o_isGk = o => o.isGk;
   // 압박 체감(0~1): 상대 압박 설정 50% + 최근 압박에 뺏긴 정도 50%
   const pressFelt = ti => { const o = T[1 - ti].inst; const base = clamp((o.pressIntensity - 1) / 4 * 0.6 + (o.pressLine === 'high' ? 0.4 : o.pressLine === 'mid' ? 0.2 : 0), 0, 1); return clamp(0.5 * base + 0.5 * Math.min(1, (T[ti].lossE || 0) * 1.5), 0, 1); };
   // 용기 성향·탈압박 기술
@@ -70,7 +111,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         fx: ti === 0 ? 1 : -1, fy: 0, scanT: -999, scan: new Float32Array(44), relay: null, drawFor: -1, rot: null, decoyT: 0,
         roleName: ROLES[side.tactic.roles[slot]]?.name || '', roleGroup: ROLES[side.tactic.roles[slot]]?.group || '',
         vmax: (15 + 21*n.pace)/3.6, acc: 3.2 + 3.3 * n.acceleration,
-        dist: 0,
+        dist: 0, footL: pl.footL ?? 5, footR: pl.footR ?? 5,
       };
       e.scanEvery = Math.round(34 - 22 * n.vision - 6 * n.decisions);   // 고개 돌려 둘러보는 간격(틱)
       refresh(e); E.push(e);
@@ -279,9 +320,17 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     const dx = tx - B.x, dy = ty - B.y, d = Math.hypot(dx, dy) || 0.1;
     const press = opts.pressure ?? pressureAt(e);
     const skill = (kind === 'cross' ? e.n.crossing : kind === 'goalKick' ? e.n.kicking : e.n.passing)*perf(e,0.8,press);
-    const sig = 0.022 * (1.45 - skill) * (1 + d / 40 * (1 - skill)) * (1 + press * (1.1 - e.n.composure)) * (1.15 - 0.15 * fatigue(e)) * (kind === 'long' ? (1.8 + d / 50) * P.longErrK : 1);
+    const dir0 = T[e.ti].dir, foot = opts.foot || kickFoot(e, dx * dir0, dy * dir0), lvl = footLv(e, foot);
+    const weakK = 1 + (5 - lvl) * (kind === 'cross' ? 0.45 : kind === 'long' ? 0.22 : kind === 'goalKick' ? 0.1 : 0.1);
+    // 크로스: 기본 오차 크게, 달리는 속도·옆 수비 거리에 따라 더 흔들림
+    let crossK = 1;
+    if (kind === 'cross') { const [, nd0] = nearestOpp(e); crossK = P.crossErrK * (1 + 0.6 * clamp(Math.hypot(e.vx, e.vy) / e.vmax, 0, 1)) * (1 + 0.8 * clamp((3 - nd0) / 3, 0, 1)) * (opts.halfSpace ? 0.85 : 1); }
+    const sig = 0.022 * (1.45 - skill) * (1 + d / 40 * (1 - skill)) * (1 + press * (1.1 - e.n.composure)) * (1.15 - 0.15 * fatigue(e)) * (kind === 'long' ? (1.8 + d / 50) * P.longErrK : 1) * weakK * crossK;
+    if (lvl < 5) offBall['weak_' + kind] = (offBall['weak_' + kind] || 0) + 1;
     const ang = Math.atan2(dy, dx) + rng.normal() * sig;
-    const lenErr = 1 + rng.normal() * sig * 0.8;
+    let lenErr = 1 + rng.normal() * sig * 0.8;
+    // 빗맞음: 크로스가 너무 길거나 짧아 끊김(약발·크로스 능력 낮을수록)
+    if (kind === 'cross' && rng.chance(0.1 + 0.12 * (1 - e.n.crossing) + 0.05 * (5 - lvl))) lenErr *= rng.chance(0.5) ? 0.6 : 1.35;
     const dd = Math.max(0.1,Math.min(d * lenErr, kind==='goalKick'? 84*e.n.kicking : maxPass(e,press)));
     const air = kind === 'long' || kind === 'cross' || kind === 'clear' || kind === 'goalKick';
     if (air) {
@@ -311,13 +360,15 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     let screen = 0;
     for (const o of teamOf(opp)) { if (o.isGk) continue; const OX = lx(ti, o.x), OY = ly(ti, o.y); if (OX <= X || OX > L) continue; const t = (OX - X) / (L - X); if (Math.abs(OY - (Y + (34 - Y) * t)) < 1.6 + 2 * t) screen++; }
     let xg = kind === 'penalty' ? 0.76 : xgAt(ti, e.x, e.y) * (1 - pressure * 0.45) * Math.pow(0.78, Math.min(screen, 4)) * (kind === 'open' ? curlK(e, lx(ti, e.x), ly(ti, e.y)) * (tick - (e.fromCross ?? -99) < 15 ? P.crossFinish : 1) : 1);
-    if (kind === 'header') xg *= 0.55;
+    if (kind === 'header') xg *= P.headXgK;
+    const sFoot = kind === 'header' ? null : kickFoot(e, L - X, 34 - Y), sLv = sFoot ? footLv(e, sFoot) : 5;
     if (kind === 'freeKick') xg = Math.min(xg, 0.07);
     const skill = (kind === 'header' ? e.n.heading : kind === 'penalty' ? e.n.penalties : kind === 'freeKick' ? e.n.freeKicks : dist > 20 ? e.n.longShots : e.n.finishing)*perf(e,kind==='header'?0.2:0.9,kind==='penalty'?1:pressure);
     const gk = E.find(o => o.ti === opp && o.isGk);
     const gkQ = kind === 'header' ? gk.n.aerialReach * 0.4 + gk.n.reflexes * 0.6 : dist < 12 ? gk.n.oneOnOne * 0.5 + gk.n.reflexes * 0.5 : gk.n.reflexes * 0.6 + gk.n.handling * 0.4;
-    const pGoal = clamp(0.85 * xg * (0.62 + 0.6 * skill) * (0.85 + 0.2 * e.n.composure) * (1.45 - 0.65 * gkQ), 0.004, 0.92);
-    const pOn = clamp(0.32 + 0.45 * skill + 0.1 * e.n.composure - 0.006 * dist - pressure * 0.12, 0.15, 0.9);
+    let pOn = clamp(0.32 + 0.45 * skill + 0.1 * e.n.composure - 0.006 * dist - pressure * 0.12 - (5 - sLv) * 0.03, 0.15, 0.9);
+    if (kind === 'header') pOn = clamp(0.1 + 0.32 * skill - pressure * 0.1, 0.08, 0.5);   // 헤더는 노마크라도 빗나가는 경우가 많음
+    const pGoal = Math.min(clamp(0.85 * xg * (0.62 + 0.6 * skill) * (0.85 + 0.2 * e.n.composure) * (1.45 - 0.65 * gkQ) * (1 - (5 - sLv) * 0.05), 0.004, 0.92), kind === 'header' ? 0.8 * pOn : 1);
     // 블록: 슈팅 경로 앞의 수비
     let blocked = false;
     if (kind !== 'penalty') for (const o of teamOf(opp)) {
@@ -457,6 +508,10 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         const pk = e.idx < m.idx ? e.idx * 32 + m.idx : m.idx * 32 + e.idx, rep = (T[ti].pairs && T[ti].pairs[pk]) || 0;
         if (rep >= 1) value *= Math.pow(0.86, rep);
         if ((m.wall && m.wall.until > tick) || m.runUntil > tick) value += 0.012;
+        if (m.intent && m.intent.pat && PX > 60) value += 0.006;                                                   // 약속된 패턴 위치의 동료
+        if (PX > 68) { const pw = patW(ti); if (Math.abs(PY - 34) > 20) value *= 1 + 0.08 * (pw.side - 1); else if (Math.abs(PY - 34) >= 6.8) value *= 1 + 0.08 * (pw.hs - 1); else if (m.roleGroup === 'ST') value *= 1 + 0.08 * (pw.post - 0.9); }
+        if (e.retTo === m.idx && tick - (e.gotT ?? 0) < 6) value += 0.02;                                          // 침투형 스트라이커의 빠른 리턴
+        if (PX > 70 && prog < -6 && !m.isGk) value -= 0.012;                                                      // 파이널 서드 백패스는 마지막 선택지
         if (e.relay && e.relay.to === m.idx && e.relay.until > tick) value += 0.02;      // 제3자 연결: 원터치로 넘김
         if (e.drawFor === m.idx) value += 0.008;                                        // 끌어모은 뒤 노린 동료
         if (inst.focus !== 'mixed' && prog > 0) value += ((inst.focus === 'left' && PY < 24) || (inst.focus === 'right' && PY > 44) || (inst.focus === 'wide' && (PY < 22 || PY > 46)) || (inst.focus === 'center' && PY >= 24 && PY <= 44)) ? 0.006 : 0;
@@ -524,7 +579,16 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       // 두 종류 중 기대값 비율로 고름(판단력이 높을수록 더 나은 쪽)
       if (bestH && bestW) { const a = Math.max(1e-4, bestH.u), b = Math.max(1e-4, bestW.u), pw = 1 + 2 * e.n.decisions; bestC = rng.chance(a ** pw / (a ** pw + b ** pw)) ? bestH : bestW; }
       else bestC = bestH || bestW;
-      if (bestC) { bestC.u = bestC.u * (0.7 + 0.12 * e.eff.cross) * (Math.abs(Y - 34) < 21 ? 1.1 : 1) + noise(); opts.push(bestC); }
+      if (bestC) {
+        bestC.u = bestC.u * (0.7 + 0.12 * e.eff.cross) * (Math.abs(Y - 34) < 21 ? 1.1 : 1) * patW(ti).side;
+        const cf = kickFoot(e, 1, (Y < 34 ? 1 : -1)), clv = footLv(e, cf);
+        if (clv < 5) {
+          const uStrong = bestC.u;
+          bestC.u *= 0.15 + 0.2 * clv;                                                    // 약발 크로스는 크게 감점(1~2 거의 안 함)
+          if (clv <= 3 && pressure < 0.55) opts.push({ kind: 'hold', turnCross: true, u: uStrong * 0.85 - 0.004 + noise() });   // 멈춰서 공을 접어 주발로
+        }
+        bestC.u += noise(); bestC.halfSpace = Math.abs(Y - 34) < 21; opts.push(bestC);
+      }
     }
     // 드리블: 목표 구역(골대·포켓·줄 사이)까지 자력으로 갈 수 있나 → 도착하면 포위되나 → 그때 선택지가 있나
     // 내다보는 깊이 1~3단계 = 침착성·판단력·예측력 (깊이 1이면 "공간이 있으니 간다")
@@ -721,7 +785,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       shoot(e);
     } else if (o.kind === 'cross') {
       const tgt = o.to || null, TX = o.TX ?? 96, TY = o.TY ?? 34;
-      kickTo(e, wx(ti, TX), wy(ti, TY), 'cross', { pressure, low: o.ctype === 'whip' });
+      kickTo(e, wx(ti, TX), wy(ti, TY), 'cross', { pressure, low: o.ctype === 'whip', halfSpace: o.halfSpace });
       B.cross = { from: e.idx, t: tick, target: tgt ? tgt.idx : -1 };
       B.pass = { from: e.idx, to: tgt ? tgt.idx : -1, t: tick, x0: e.x, y0: e.y, tx: wx(ti, TX), ty: wy(ti, TY), long: true, cross: true, ptype: o.ctype || 'high', prog: TX - lx(ti, e.x) };
     } else if (o.kind === 'clear') {
@@ -751,6 +815,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       e.cool = Math.round(4 + rng.next() * 5);
     } else {
       e.action='hold';e.carryUntil=0;e.cool=Math.round(5 + rng.next() * 6); e.holds = (e.holds || 0) + 1;
+      if (o.turnCross) { e.footOver = tick + 30; e.cool = Math.round(5 + 4 * (1 - e.n.agility)); offBall.turnCross = (offBall.turnCross || 0) + 1; }   // 공을 접는 동안 시간이 듦
     }
   }
 
@@ -872,6 +937,56 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     const outlet=field.filter(e=>!assigned.has(e) && lineIdx(e)>=1 && (anchor.get(e).Y-34)*side>13)
       .sort((a,b)=>side*(anchor.get(b).Y-anchor.get(a).Y))[0];
     if(outlet){const a=anchor.get(outlet); put(outlet,Math.min(a.X,limit),a.Y,'width');}
+    // ── 파이널 서드 약속 패턴(측면 연계·하프스페이스 허브·포스트업) + 끌려 나온 수비 뒷공간 침투 ──
+    if(carrier && B.owner===carrier.idx && !B.inHands && !B.dead && phase!=='counter' && CX>=55){
+      const W8=patW(ti), free=()=>field.filter(m=>!assigned.has(m)&&!restSet.has(m));
+      const near=(arr,X,Y)=>arr.sort((a,b)=>reach(a,wx(ti,X),wy(ti,Y),0.1)-reach(b,wx(ti,X),wy(ti,Y),0.1))[0];
+      const sideS=CY<34?-1:1;
+      const runTo=(m,X,Y,tag)=>{if(!m)return;put(m,Math.min(X,limit-0.7),clamp(Y,3,65),'run');m.intent.receiveX=Math.min(X,101);m.intent.receiveY=clamp(Y,3,65);m.intent.pat=tag;offBall['pat_'+tag]=(offBall['pat_'+tag]||0)+1;};
+      const spotTo=(m,X,Y,tag)=>{if(!m)return;put(m,clamp(Math.min(X,limit-0.6),3,102),clamp(Y,3,65),'support');m.intent.pat=tag;offBall['pat_'+tag]=(offBall['pat_'+tag]||0)+1;};
+      const isST=m=>m.roleGroup==='ST',isW=m=>m.roleGroup==='W'||m.roleGroup==='WM',isFB=m=>m.roleGroup==='FB'||m.roleGroup==='WB',isCM=m=>m.roleGroup==='CM'||m.roleGroup==='AM',isDM=m=>m.roleGroup==='DM';
+      const sameSide=m=>(ly(ti,m.y)-34)*(CY-34)>0;
+      // 드리블러에게 상대 수비라인 선수가 끌려 나오면 그가 비운 틈으로 침투
+      if(carrier.action==='dribble'&&CX>=55){
+        const bl=opponents.filter(o=>!o.isGk&&lx(ti,o.x)>=offLine-4);
+        const pulled=bl.filter(o=>Math.hypot(o.x-carrier.x,o.y-carrier.y)<6)[0];
+        if(pulled){const PY=ly(ti,pulled.y),nb=bl.filter(o=>o!==pulled).sort((a,b)=>Math.abs(ly(ti,a.y)-PY)-Math.abs(ly(ti,b.y)-PY))[0];
+          const gY=nb?(PY+ly(ti,nb.y))/2:PY+(34-PY)*0.4;
+          const r=near(free().filter(m=>m!==carrier&&(isST(m)||isCM(m)||isW(m))&&(e=>e.eff.attack>=3)(m)&&Math.hypot(lx(ti,m.x)-offLine,ly(ti,m.y)-gY)<28),offLine+4,gY);
+          runTo(r,Math.min(101,offLine+5),gY,'vacated');}
+      }
+      const gate=(T[ti].pg&&T[ti].pg.c===carrier.idx)?T[ti].pg.v:(T[ti].pg={c:carrier.idx,v:rng.next()}).v;
+      const wideC=Math.abs(CY-34)>17&&CX>=70;
+      const hsC=!wideC&&Math.abs(CY-34)>=5&&Math.abs(CY-34)<=21&&CX>=64&&CX<=92&&!isST(carrier)&&!isDM(carrier);
+      const postC=isST(carrier)&&CX>=58&&CX<=92&&(carrier.fx*T[ti].dir<0.5||nearestOpp(carrier)[1]<3);
+      const boxRuns=()=>{const st=near(free().filter(isST),97,34+sideS*3.5);runTo(st,97,34+sideS*3.5,'near');
+        const fw=near(free().filter(m=>isW(m)&&!sameSide(m)),96,34-sideS*6);runTo(fw,96,34-sideS*6,'far');};
+      if(wideC&&gate<W8.side){
+        const fb=near(free().filter(m=>isFB(m)&&sameSide(m)&&m.eff.attack>=2.5),86,34+sideS*18)||near(free().filter(m=>isCM(m)&&sameSide(m)),86,34+sideS*18);
+        spotTo(fb,Math.min(CX-3,87),34+sideS*17,'corner');
+        const cm=near(free().filter(m=>isCM(m)||isDM(m)),82,34);spotTo(cm,82,34+sideS*3,'z14');
+        boxRuns();
+        const am=near(free().filter(m=>isCM(m)&&(m.eff.runs||3)>=3),92,34);runTo(am,92,34-sideS*2,'spot');
+      } else if(hsC&&gate<W8.hs){
+        T[ti].hub={idx:carrier.idx,tick};
+        boxRuns();
+        const sw=near(free().filter(m=>isW(m)&&sameSide(m)),98,34+sideS*25);runTo(sw,Math.min(100,offLine+5),34+sideS*25,'wingIn');
+        const fb=near(free().filter(m=>isFB(m)&&sameSide(m)),CX-6,34+sideS*29);spotTo(fb,CX-6,34+sideS*29,'fbBack');
+        const arc=near(free().filter(m=>isCM(m)||isDM(m)),84,34);spotTo(arc,84,34,'arc');
+        const oh=near(free().filter(m=>(isCM(m)||isW(m))&&!sameSide(m)),CX,34-sideS*14);spotTo(oh,CX,34-sideS*14,'oppHS');
+        const dm=near(free().filter(isDM),CX-12,34);spotTo(dm,CX-12,34,'dmBack');
+      } else if(postC&&gate<W8.post){
+        const bl=opponents.filter(o=>!o.isGk&&lx(ti,o.x)>=offLine-4).map(o=>ly(ti,o.y)).sort((a,b)=>a-b);
+        let gY=34,gw=-9;for(let i=1;i<bl.length;i++){const w=bl[i]-bl[i-1]-Math.abs((bl[i]+bl[i-1])/2-34)*0.2;if(w>gw){gw=w;gY=(bl[i]+bl[i-1])/2;}}
+        const r1=near(free().filter(m=>(isW(m)||isCM(m))&&(m.eff.runs||3)>=2.5),offLine+4,gY);runTo(r1,Math.min(101,offLine+5),gY,'gap');
+        const lay=near(free().filter(m=>isCM(m)||isDM(m)),CX-7,CY);spotTo(lay,CX-7,CY+(CY<34?3:-3),'layoff');
+        const fw=near(free().filter(m=>isW(m)&&!sameSide(m)),CX,34-sideS*26);spotTo(fw,CX-2,34-sideS*26,'width');
+      }
+      // 허브가 다른 선수(아크 등)에게 준 뒤: 원래 허브는 박스 침투(2대1) 또는 반대편 하프스페이스
+      const hb=T[ti].hub;
+      if(hb&&hb.idx!==carrier.idx&&tick-hb.tick<30){const h=E[hb.idx];if(h&&!assigned.has(h)&&field.includes(h)){
+        if(rng.chance(clamp(0.3+0.4*h.n.offTheBall*((h.eff.runs||3)/3),0.2,0.85)))runTo(h,93,34+(ly(ti,h.y)<34?-2:2),'hubBox');else spotTo(h,CX,68-ly(ti,h.y),'hubSwitch');T[ti].hub=null;}}
+    }
     const candidates=[], obsOf=new Map();   // 선수별 인지한 상대 목록(계획 1회당 한 번만 만듦)
     const space=(X,Y)=>minReach(opponents,wx(ti,X),wy(ti,Y),1);
     const add=(e,X,Y,kind,bonus=0)=>{
@@ -1485,6 +1600,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       else {const c=carryTarget(e);tx=wx(e.ti,c.X);ty=wy(e.ti,c.Y);urgent=false;}
       if (B.inHands || B.setPiece) { tx = e.x; ty = e.y; }
     }
+    if (e.idx === B.owner && e.action === 'dribble' && tryKnock(e, tx, ty)) return;
     const run=e.idx===B.owner?e.dribbleRun:null;
     if(run?.kind==='breakthrough'){const m=E[run.marker];if(m&&!run.won){tx=clamp(m.x-run.ux*.35-run.uy*run.side*1.1,.6,L-.6);ty=clamp(m.y-run.uy*.35+run.ux*run.side*1.1,.6,W-.6);}else{tx=run.tx;ty=run.ty;}urgent=true;}
     const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy);
@@ -1553,6 +1669,11 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     if (DIAG && B.ctrl) DIAG.push({ ft: settle ? 'keep' : E[B.ctrl.idx].ti === e.ti ? 'mate' : 'lost' });
     B.ctrl = null;
     let touch = false;
+    if (settle && e.knockRun) {   // 치고 달리던 공을 다시 잡음: 드리블 이어감
+      e.knockRun = false; B.owner = e.idx; B.lastTouch = e.idx; B.lastTeam = e.ti; B.vx = B.vy = B.vz = 0; B.pass = null;
+      e.action = 'dribble'; e.cool = Math.max(e.cool, 2); return;
+    }
+    e.knockRun = false;
     if (settle) e.badT = tick;                                                 // 불안정 터치를 다시 잡음
     if (pass) { const dxp = lx(e.ti, e.x) - lx(e.ti, pass.x0); e.recvBack = dxp < -3; e.recvSide = Math.abs(dxp) <= 3 && Math.abs(e.y - pass.y0) > 8; } else { e.recvBack = e.recvSide = false; }
     B.owner = e.idx; B.lastTouch = e.idx; B.lastTeam = e.ti; B.vx = B.vy = B.vz = 0;
@@ -1623,10 +1744,13 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       e.cool = 1; rcv(1); return;
     }
     // 4 버티기: 등 뒤에 상대가 붙어 곧 닿음
+    const stHolder = /타깃맨|딥라잉 포워드|컴플리트 포워드/.test(e.roleName), stRunner = /포처|어드밴스드 포워드|프레싱 포워드/.test(e.roleName);
+    e.retTo = null;
+    if (stRunner && backPress(e) > 0.3 && tP < 1.4 && e.lastFrom >= 0 && X > 55) { e.retTo = e.lastFrom; e.cool = 1; offBall.stReturn = (offBall.stReturn || 0) + 1; rcv(1); return; }
     if (backPress(e) > 0.35 && tP < 1.1) {
       const turnK = clamp(0.5 * frontWill(e, null) + 0.5 * escapeOf(e) - 0.35, 0, 0.6);
       if (rng.chance(turnK)) { offBall.turn = (offBall.turn || 0) + 1; rcv(3); firstTouch(e, inS, null, true); return; }
-      e.cool = Math.max(2, Math.min(e.cool, 4)); e.action = 'hold'; rcv(4); return; }
+      e.cool = stHolder ? Math.round(4 + 6 * e.n.strength * e.n.balance) : Math.max(2, Math.min(e.cool, 4)); e.action = 'hold'; if (stHolder) offBall.stHold = (offBall.stHold || 0) + 1; rcv(4); return; }
     // 3 방향 터치: 앞 공간으로 치고 나가는 게 최선이거나, 압박이 곧 닿아 피해야 함
     if ((o.kind==='dribble' && !(X<52.5 && isDefender(e) && tP>1)) || tP<0.65) { rcv(3); firstTouch(e, inS, o.kind === 'dribble' ? o : null, tP < 0.9); return; }
     // 2 세우기: 앞쪽 침투 선수에게 줄 길이 있는데 아직 안 뛰고 있으면 뛰는 걸 보고 넣어 줌
@@ -2043,6 +2167,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         for (const k in pen) if (k !== 'displace') a[k] += pen[k];
       }
       for (const k of ATTR_KEYS) e.baseN[k] = normalized(pl,a,k);
+      e.footL = pl.footL ?? 5; e.footR = pl.footR ?? 5;
       refresh(e);
       e.vmax = (15 + 21*e.baseN.pace)/3.6; e.acc = 3.2 + 3.3 * e.baseN.acceleration;
       e.scanEvery = Math.round(34 - 22 * e.n.vision - 6 * e.n.decisions);
@@ -2111,7 +2236,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     ballPhysics();
     controlCheck();
     boundary();
-    for(const e of E)if(e.dribbleRun){if(B.owner!==e.idx)endDribble(e,"lost");else updateTakeOn(e);}
+    for(const e of E)if(e.dribbleRun){if(B.owner!==e.idx&&!(B.ctrl&&B.ctrl.idx===e.idx&&e.knockRun))endDribble(e,"lost");else if(B.owner===e.idx)updateTakeOn(e);}
     if (frames && tick % FRAME_EVERY === 0) record();
     if (onProgress && tick % 3000 === 0) onProgress(tick / totalEst);
   }

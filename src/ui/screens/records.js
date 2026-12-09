@@ -12,7 +12,7 @@ import { ROLES } from '../../data/roles.js';
 let rp = null;
 export function leave() { if (rp) { rp.destroy(); rp = null; } }
 const TABS = [['summary', '요약'], ['players', '선수'], ['network', '패스 네트워크'], ['passmap', '패스맵'], ['shots', '슈팅맵'], ['heatmap', '히트맵'], ['control', '공간 지배력'], ['replay', '리플레이'], ['check', '전술 검증']];
-const TEAM_COL = ['#8f6bff', '#ff5a5a'];
+const TEAM_COL = ['#3b82f6', '#ff5a5a'];
 const L = 105, W = 68;
 
 // ── 공통 ──
@@ -119,7 +119,7 @@ function network(app, log) {
   for (const n of net.nodes) {
     if (!n.n) continue;
     const k = n.n / net.maxTouch, r = 9 + 5 * k;
-    const fill = ti === 0 ? `rgba(143,107,255,${(0.25 + 0.75 * k).toFixed(2)})` : `rgba(255,90,90,${(0.25 + 0.75 * k).toFixed(2)})`;
+    const fill = ti === 0 ? `rgba(59,130,246,${(0.25 + 0.75 * k).toFixed(2)})` : `rgba(255,90,90,${(0.25 + 0.75 * k).toFixed(2)})`;
     svg += `<circle cx="${X(n.x)}" cy="${Y(n.y)}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="1.8"/><text x="${X(n.x)}" y="${Y(n.y) + 4}" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="700" font-size="12" fill="#fff" stroke="#00000080" stroke-width="2" paint-order="stroke">${n.number}</text>`;
     svg += `<text x="${X(n.x)}" y="${Y(n.y) + r + 11}" text-anchor="middle" font-family="Noto Sans KR,sans-serif" font-size="10" fill="#fff" stroke="#00000099" stroke-width="2.5" paint-order="stroke">${esc(n.name)}</text>`;
   }
@@ -139,12 +139,12 @@ function passmap(app, log) {
   const player = app.ui.pmPlayer === '' || app.ui.pmPlayer == null ? null : +app.ui.pmPlayer;
   const arr = passArrows(log, ti, { filter, result, player, half });
   const { s: lines, X, Y } = pitchLines(PW, PH);
-  const okC = ti === 0 ? '#b49cff' : '#ff6b6b';
+  const okC = ti === 0 ? '#7fb3ff' : '#ff6b6b';
   let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스맵"><defs>
     <marker id="pa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${okC}"/></marker>
-    <marker id="pf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9c3e6"/></marker></defs>${lines}`;
+    <marker id="pf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9c6d8"/></marker></defs>${lines}`;
   if (filter === 'final3') { const fx = ti === 0 ? X(70) : X(35); svg += `<line x1="${fx}" y1="${Y(0)}" x2="${fx}" y2="${Y(W)}" stroke="#ffd54a" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>`; }
-  for (const a of arr) svg += `<line x1="${X(a.x1).toFixed(1)}" y1="${Y(a.y1).toFixed(1)}" x2="${X(a.x2).toFixed(1)}" y2="${Y(a.y2).toFixed(1)}" stroke="${a.ok ? okC : '#c9c3e6'}" stroke-width="${a.ok ? 1.8 : 1.2}" ${a.ok ? '' : 'stroke-dasharray="3 3" opacity="0.7"'} marker-end="url(#${a.ok ? 'pa' : 'pf'})"/>`;
+  for (const a of arr) svg += `<line x1="${X(a.x1).toFixed(1)}" y1="${Y(a.y1).toFixed(1)}" x2="${X(a.x2).toFixed(1)}" y2="${Y(a.y2).toFixed(1)}" stroke="${a.ok ? okC : '#b9c6d8'}" stroke-width="${a.ok ? 1.8 : 1.2}" ${a.ok ? '' : 'stroke-dasharray="3 3" opacity="0.7"'} marker-end="url(#${a.ok ? 'pa' : 'pf'})"/>`;
   svg += '</svg>';
   const ok = arr.filter(a => a.ok).length;
   const side = `<div class="card scroll" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px">${teamSeg(app, log, 'pmTeam')}
@@ -153,7 +153,7 @@ function passmap(app, log) {
     ${segOf(app, 'pmHalf', [['all', '전·후반'], ['1', '전반'], ['2', '후반']], 'all')}
     ${playerSelect(app, log, 'pmPlayer', ti)}
     <div style="display:flex;gap:12px;align-items:baseline"><b class="num" style="font-size:22px">${arr.length}</b><span class="lbl">개 · 성공 ${ok} (${arr.length ? Math.round(ok / arr.length * 100) : 0}%)</span></div>
-    <span class="lbl" style="display:flex;gap:10px"><span style="color:${okC}">━ 성공</span><span style="color:#c9c3e6">┅ 실패</span></span></div>`;
+    <span class="lbl" style="display:flex;gap:10px"><span style="color:${okC}">━ 성공</span><span style="color:#b9c6d8">┅ 실패</span></span></div>`;
   return pitchBox(svg + dirTag(ti === 0 ? '공격 방향 →' : '← 공격 방향')) + side;
 }
 
@@ -176,7 +176,7 @@ function shots(app, log) {
   const col = TEAM_COL[ti];
   for (const sh of [...list].sort((a, b) => b.xg - a.xg)) {
     if (sh.x < L / 2) continue;
-    const r = 2.5 + Math.sqrt(sh.xg) * 28;
+    const r = 1.5 + Math.sqrt(Math.min(sh.xg, 1)) * 8.5;   // 최소는 점, xG 1.0에서 최대(반지름 10)
     svg += sh.goal
       ? `<circle cx="${X(sh.y).toFixed(1)}" cy="${Y(sh.x).toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.9" stroke="#fff" stroke-width="1.2"><title>골 · xG ${sh.xg.toFixed(2)}</title></circle>`
       : `<circle cx="${X(sh.y).toFixed(1)}" cy="${Y(sh.x).toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.1" stroke="${col}" stroke-width="1.5" ${sh.outcome === 'blocked' ? 'stroke-dasharray="2 2"' : ''}><title>${{ saved: '선방', off: '빗나감', blocked: '막힘' }[sh.outcome] || ''} · xG ${sh.xg.toFixed(2)}</title></circle>`;
@@ -241,7 +241,7 @@ function controlOverlay(log) {
     const cw = L / gx, ch = W / gy;
     for (let cy = 0; cy < gy; cy++) for (let cx = 0; cx < gx; cx++) {
       const v = g[cy * gx + cx], a = Math.abs(v - 0.5) * 2;
-      ctx.fillStyle = v > 0.5 ? `rgba(143,107,255,${(a * 0.55).toFixed(3)})` : `rgba(255,90,90,${(a * 0.55).toFixed(3)})`;
+      ctx.fillStyle = v > 0.5 ? `rgba(59,130,246,${(a * 0.55).toFixed(3)})` : `rgba(255,90,90,${(a * 0.55).toFixed(3)})`;
       ctx.fillRect(X(cx * cw), Y(cy * ch), cw * sx + 1, ch * sy + 1);
     }
     const F = log.frames, S = log.frameStride, o = f * S, op = Math.max(0, f - 2) * S;

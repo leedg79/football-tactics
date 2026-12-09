@@ -35,7 +35,7 @@ function feed(log, frame) {
   for (const e of log.events) {
     if (e.t > tick) break;
     if (e.type === 'goal') items.push(`<div class="ev goal"><span class="num" style="width:30px">${fmtClock(log, e.t / log.frameEvery)}</span>⚽ ${esc(R[e.p].name)}${e.own ? ' (자책)' : ''}${e.a >= 0 ? ` <span class="dim" style="font-weight:400">도움 ${esc(R[e.a].name)}</span>` : ''}</div>`);
-    else if (e.type === 'shot' && e.outcome !== 'goal') items.push(`<div class="ev"><span class="num dim" style="width:30px">${fmtClock(log, e.t / log.frameEvery)}</span><span style="color:${e.team ? '#ff9b9b' : '#c9bcff'}">슈팅</span> ${esc(R[e.p].name)} · ${{ saved: '선방', off: '빗나감', blocked: '막힘' }[e.outcome] || ''} <span class="dim">xG ${e.xg.toFixed(2)}</span></div>`);
+    else if (e.type === 'shot' && e.outcome !== 'goal') items.push(`<div class="ev"><span class="num dim" style="width:30px">${fmtClock(log, e.t / log.frameEvery)}</span><span style="color:${e.team ? '#ff9b9b' : '#a9cbff'}">슈팅</span> ${esc(R[e.p].name)} · ${{ saved: '선방', off: '빗나감', blocked: '막힘' }[e.outcome] || ''} <span class="dim">xG ${e.xg.toFixed(2)}</span></div>`);
     else if (e.type === 'half' && e.n === 2) items.push(`<div class="ev" style="color:var(--yel)">— 후반 시작 —</div>`);
     else if (e.type === 'penalty') items.push(`<div class="ev" style="color:var(--yel)"><span class="num" style="width:30px">${fmtClock(log, e.t / log.frameEvery)}</span>페널티킥</div>`);
   }
@@ -44,7 +44,7 @@ function feed(log, frame) {
 
 // 진행 막대: 화면 폭 전체, 골·슈팅 표시, 앞뒤 버튼(일시정지하고 한 칸씩), 위아래로 손가락을 떼면 정밀 끌기
 export function scrubBar(log, f, p) {
-  const marks = log.events.filter(e => e.type === 'goal' || e.type === 'shot').map(e => `<span class="mk" style="left:${e.t / log.ticks * 100}%;background:${e.type === 'goal' ? 'var(--yel)' : e.team ? '#ff9b9b' : '#c9bcff'};${e.type === 'goal' ? 'height:20px;top:2px;width:4px' : 'opacity:.7'}"></span>`).join('');
+  const marks = log.events.filter(e => e.type === 'goal' || e.type === 'shot').map(e => `<span class="mk" style="left:${e.t / log.ticks * 100}%;background:${e.type === 'goal' ? 'var(--yel)' : e.team ? '#ff9b9b' : '#a9cbff'};${e.type === 'goal' ? 'height:20px;top:2px;width:4px' : 'opacity:.7'}"></span>`).join('');
   const st = (s, l) => `<button class="btn" data-a="step" data-s="${s}" data-p="${p}" aria-label="${l}">${l}</button>`;
   return `<div class="scrub">${st(-10, '−10초')}${st(-2, '−2초')}<div class="timeline" id="${p}tl" style="flex:1" aria-label="경기 진행 위치">${marks}<span class="pos" id="${p}tlpos" style="left:${(f / log.nFrames * 100).toFixed(2)}%"></span></div>${st(2, '+2초')}${st(10, '+10초')}<span class="num tl-time" id="${p}tltime">${fmtClock(log, f)}</span></div>`;
 }
@@ -60,7 +60,7 @@ export function render(app) {
         <div class="num" style="font-size:28px;font-weight:700;color:var(--yel)">VS</div>
         <div style="text-align:center;width:220px"><div class="lbl">원정 · AI 감독</div><div class="ell" style="font-size:18px;font-weight:700">${esc(opp.name)}</div><div class="lbl">${TEAM_LINES[opp.teamColor.line]}${opp.teamColor.style !== 'none' ? ' · ' + TEAM_STYLES[opp.teamColor.style] : ''} · ${esc(opp.tactic.formation)}</div></div>
       </div>
-      ${phase === 'sim' ? `<div style="width:360px;display:flex;flex-direction:column;gap:6px;align-items:center"><span class="lbl">경기 계산 중…</span><span class="meter" style="width:100%;height:8px"><span id="simbar" style="width:${Math.round((ui.simProgress || 0) * 100)}%;height:8px;background:linear-gradient(90deg,#6a46ec,#a58bff)"></span></span></div>`
+      ${phase === 'sim' ? `<div style="width:360px;display:flex;flex-direction:column;gap:6px;align-items:center"><span class="lbl">경기 계산 중…</span><span class="meter" style="width:100%;height:8px"><span id="simbar" style="width:${Math.round((ui.simProgress || 0) * 100)}%;height:8px;background:linear-gradient(90deg,#2563d9,#5b9dff)"></span></span></div>`
       : `<div style="display:flex;gap:10px"><button class="btn" data-a="nav" data-to="tactics">전술 확인</button><button class="btn" data-a="nav" data-to="home">상대 설정</button><button class="btn gold" data-a="kick" style="height:36px;padding:0 22px">킥오프${I.next}</button></div>
         <span class="lbl">경기는 먼저 끝까지 계산한 뒤 2D로 재생함 · 같은 기록으로 리플레이·스탯·히트맵·패스맵을 만듦</span>`}
     </div>`;

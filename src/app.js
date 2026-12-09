@@ -15,7 +15,7 @@ const SCREENS = { home: Home, squad: Squad, profile: Profile, tactics: Tactics, 
 const RAIL = [['home', '홈', I.home], ['squad', '선수단', I.squad], ['tactics', '전술', I.tac], ['match', '경기', I.match], ['records', '기록', I.data]];
 
 function newState() {
-  const our = makeTeam({ name: '우리 팀', short: 'OUR', seed: Math.floor(Math.random() * 1e6), ovr: 90, line: 'bal', kit: '#f4f1ff', kitText: '#1b1533' });
+  const our = makeTeam({ name: '우리 팀', short: 'OUR', seed: Math.floor(Math.random() * 1e6), ovr: 90, line: 'bal', kit: '#f1f5fb', kitText: '#101b2e' });
   const A = fillDuties(makeTactic(our, '4-3-3 원볼란치'));
   our.tactics = { A: { ...A, name: 'A 기본' }, B: { ...JSON.parse(JSON.stringify(A)), name: 'B 리드 시' }, C: { ...JSON.parse(JSON.stringify(A)), name: 'C 추격 시' } };
   our.active = 'A';

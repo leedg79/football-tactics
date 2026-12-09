@@ -30,7 +30,7 @@ export function render(app) {
     </div>
     <div style="display:flex;flex-direction:column;gap:3px"><span class="lbl">팀 컬러 · 라인 강조</span><div class="seg">${segL}</div></div>
     <div style="display:flex;flex-direction:column;gap:3px"><span class="lbl">스타일</span><div class="seg">${segS}</div></div>
-    <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;background:#0f0b2088;border:1px solid #2b2452">
+    <div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;background:#0f0b2088;border:1px solid #1c2f4d">
       <span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px"><b class="ell" style="font-size:12px">${esc(opp.name)}</b><span class="lbl" style="white-space:nowrap">평균 OVR ${ovr(opp)} · AI <b class="yel">${esc(opp.tactic.formation)}</b></span></span>
       <button class="btn sm" data-a="regen">${oppCfg.mirror ? '다시 복제' : '선수 다시 생성'}</button><button class="btn sm" data-a="oppSquad">선수 보기</button></div>
     <span style="flex:1"></span>

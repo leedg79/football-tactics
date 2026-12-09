@@ -23,7 +23,17 @@ function measure(log, ti) {
   let fwd = 0, side = 0, back = 0, n = 0, long = 0, longOk = 0, progOk = 0;
   const plen = [[0, 0], [0, 0], [0, 0]];
   let hsN = 0, hsDiag = 0; const rcv = [0, 0, 0, 0, 0];
-  for (const e of log.events) if (e.type === 'rcv' && e.team === ti) rcv[e.m]++;   // 수비 진영 / 중원 / 공격 진영 (성공 패스 길이 합, 수)
+  for (const e of log.events) if (e.type === 'rcv' && e.team === ti) rcv[e.m]++;
+  // 측면 마무리·역할별 움직임·포지션별 패스
+  const wide = { high: 0, whip: 0, cutback: 0, drive: 0 }; let cutin = 0, byl = 0;
+  const byLine = [[0, 0], [0, 0], [0, 0]];
+  for (const e of log.events) {
+    if (e.team !== ti) continue;
+    if (e.type === 'pass') { if (e.cross && (e.pt === 'high' || e.pt === 'whip')) wide[e.pt]++; else if (/cutback|drive/.test(e.pt || '')) wide[e.pt.replace('*', '')]++;
+      const r = log.roster[e.p]; const li = r.pos === 'GK' ? -1 : /^(DC|DL|DR|WBL|WBR|D)/.test(r.pos) ? 0 : /^(ST|AM)/.test(r.pos) ? 2 : 1; if (li >= 0 && !e.cross) { byLine[li][0]++; if (e.ok) byLine[li][1]++; } }
+    if (e.type === 'move' && e.kind === 'cutin') cutin++;
+    if (e.type === 'move' && e.kind === 'byline') byl++;
+  }   // 수비 진영 / 중원 / 공격 진영 (성공 패스 길이 합, 수)
   const rec = {}, pairs = {}; let recTot = 0;
   for (const e of log.events) {
     if (e.type !== 'pass' || e.team !== ti || e.cross) continue;
@@ -41,7 +51,8 @@ function measure(log, ti) {
   }
   const pl = z => plen[z][1] ? plen[z][0] / plen[z][1] : null;
   const rT = rcv[1] + rcv[2] + rcv[3] + rcv[4] || 1;
-  Object.assign(m, { rcvOne: rcv[1] / rT * 100, rcvSet: rcv[2] / rT * 100, rcvTouch: rcv[3] / rT * 100, rcvShield: rcv[4] / rT * 100, hsDiag: hsN ? hsDiag / hsN * 100 : null, plDef: pl(0), plMid: pl(1), plAtt: pl(2), plAll: (plen[0][0] + plen[1][0] + plen[2][0]) / (plen[0][1] + plen[1][1] + plen[2][1] || 1), fwdPct: fwd / n * 100, sidePct: side / n * 100, backPct: back / n * 100, longPasses: long, longOk, progPasses: progOk });
+  const acc = z => byLine[z][0] ? byLine[z][1] / byLine[z][0] * 100 : null;
+  Object.assign(m, { crossHigh: wide.high, crossWhip: wide.whip, cutbacks: wide.cutback, drives: wide.drive, cutin, byline: byl, accDef: acc(0), accMid: acc(1), accAtt: acc(2), covers: (log.coverN || 0) / 2, rcvOne: rcv[1] / rT * 100, rcvSet: rcv[2] / rT * 100, rcvTouch: rcv[3] / rT * 100, rcvShield: rcv[4] / rT * 100, hsDiag: hsN ? hsDiag / hsN * 100 : null, plDef: pl(0), plMid: pl(1), plAtt: pl(2), plAll: (plen[0][0] + plen[1][0] + plen[2][0]) / (plen[0][1] + plen[1][1] + plen[2][1] || 1), fwdPct: fwd / n * 100, sidePct: side / n * 100, backPct: back / n * 100, longPasses: long, longOk, progPasses: progOk });
   const pm = log.roster.filter(r => r.team === ti && PLAYMAKER.includes(ROLES[r.role]?.name)).map(r => r.idx);
   const recSorted = Object.entries(rec).sort((a, b) => b[1] - a[1]);
   m.playmakerShare = pm.length ? pm.reduce((s, i) => s + (rec[i] || 0), 0) / pm.length / recTot * 100 : null;
@@ -111,9 +122,9 @@ function run() {
 const LABEL = {
   goals: '골', shots: '슈팅', onTarget: '유효 슈팅', xg: 'xG', progPasses: '전진 패스(10m+ 성공)', entries3: '공격 지역(70m+) 진입', entriesBox: '박스 진입',
   passes: '패스', passAcc: '패스 성공률%', longPasses: '롱패스', longOk: '롱패스 성공', fwdPct: '앞 패스%', sidePct: '옆 패스%', backPct: '뒤 패스%',
-  possession: '점유%', plAll: '패스 길이(성공) m', plDef: '패스 길이 수비 진영', plMid: '패스 길이 중원', plAtt: '패스 길이 공격 진영', rcvOne: '받기 원터치%', rcvSet: '받기 세우기%', rcvTouch: '받기 방향 터치%', rcvShield: '받기 버티기%', hsDiag: '하프스페이스 전진 중 대각선%', sup10: '공 주변 10m 동료', sup15: '공 주변 15m 동료', zonePlus: '공 구역 수적 우위%', widthAtt: '팀 폭(소유)', lenAtt: '팀 길이(소유)', widthDef: '팀 폭(비소유)', lenDef: '팀 길이(비소유)', distance: '이동 거리km', runPct: '공 없는 선수 달리기%', cbHeight: '센터백 높이(공 60m+)', playmakerShare: '플레이메이커 받은 패스%', topReceiverShare: '최다 수신 선수%', top3PairShare: '상위 3쌍 비중%', offsides: '오프사이드', tackles: '태클',
+  possession: '점유%', plAll: '패스 길이(성공) m', plDef: '패스 길이 수비 진영', plMid: '패스 길이 중원', plAtt: '패스 길이 공격 진영', crossHigh: '크로스 하이볼', crossWhip: '크로스 저탄도', cutbacks: '컷백', drives: '골문 앞 땅볼', cutin: '안쪽 돌파', byline: '엔드라인 돌파', accDef: '패스 성공% 수비수', accMid: '패스 성공% 미드필더', accAtt: '패스 성공% 공격수', covers: '빈자리 덮기 배정(누적)', rcvOne: '받기 원터치%', rcvSet: '받기 세우기%', rcvTouch: '받기 방향 터치%', rcvShield: '받기 버티기%', hsDiag: '하프스페이스 전진 중 대각선%', sup10: '공 주변 10m 동료', sup15: '공 주변 15m 동료', zonePlus: '공 구역 수적 우위%', widthAtt: '팀 폭(소유)', lenAtt: '팀 길이(소유)', widthDef: '팀 폭(비소유)', lenDef: '팀 길이(비소유)', distance: '이동 거리km', runPct: '공 없는 선수 달리기%', cbHeight: '센터백 높이(공 60m+)', playmakerShare: '플레이메이커 받은 패스%', topReceiverShare: '최다 수신 선수%', top3PairShare: '상위 3쌍 비중%', offsides: '오프사이드', tackles: '태클',
 };
-const ORDER = ['progPasses', 'entries3', 'entriesBox', 'shots', 'onTarget', 'goals', 'xg', 'passes', 'passAcc', 'longPasses', 'longOk', 'fwdPct', 'sidePct', 'backPct', 'possession', 'plAll', 'plDef', 'plMid', 'plAtt', 'rcvOne', 'rcvSet', 'rcvTouch', 'rcvShield', 'hsDiag', 'sup10', 'sup15', 'zonePlus', 'widthAtt', 'lenAtt', 'widthDef', 'lenDef', 'distance', 'runPct', 'cbHeight', 'playmakerShare', 'topReceiverShare', 'top3PairShare', 'offsides', 'tackles'];
+const ORDER = ['progPasses', 'entries3', 'entriesBox', 'shots', 'onTarget', 'goals', 'xg', 'passes', 'passAcc', 'longPasses', 'longOk', 'fwdPct', 'sidePct', 'backPct', 'possession', 'plAll', 'plDef', 'plMid', 'plAtt', 'crossHigh', 'crossWhip', 'cutbacks', 'drives', 'cutin', 'byline', 'accDef', 'accMid', 'accAtt', 'covers', 'rcvOne', 'rcvSet', 'rcvTouch', 'rcvShield', 'hsDiag', 'sup10', 'sup15', 'zonePlus', 'widthAtt', 'lenAtt', 'widthDef', 'lenDef', 'distance', 'runPct', 'cbHeight', 'playmakerShare', 'topReceiverShare', 'top3PairShare', 'offsides', 'tackles'];
 const fmt = v => v == null ? '-' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
 
 const res = run();

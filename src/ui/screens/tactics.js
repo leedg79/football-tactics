@@ -24,7 +24,7 @@ function vpitch(app, w, h, { dim = false } = {}) {
   slots.forEach((sl, i) => {
     const p = posPct(sl.x, sl.y), pl = ps[i];
     const cls = ['tok', 'pl', sl.pos === 'GK' ? 'gk' : '', app.ui.sel === i ? 'sel' : '', dim && app.ui.sel !== i ? 'dimmed' : ''].join(' ');
-    s += `<button class="${cls}" style="left:${p.l}%;top:${p.t}%" data-a="slot" data-i="${i}" aria-label="${esc(sl.pos)} ${esc(shortName(pl))}">${pl.number}${warn.has(i) ? '<span class="warn">!</span>' : ''}${t.free[i] ? '<span class="cap" style="background:#a58bff;color:#fff">F</span>' : ''}</button>`;
+    s += `<button class="${cls}" style="left:${p.l}%;top:${p.t}%" data-a="slot" data-i="${i}" aria-label="${esc(sl.pos)} ${esc(shortName(pl))}">${pl.number}${warn.has(i) ? '<span class="warn">!</span>' : ''}${t.free[i] ? '<span class="cap" style="background:#5b9dff;color:#fff">F</span>' : ''}</button>`;
   });
   return s + '</div>';
 }
@@ -69,7 +69,7 @@ function squadTable(app) {
 function panelHead(app, i) {
   const t = app.tactic, sl = slotsOf(t.formation)[i], p = players(app)[i];
   const pr = profAt(p, sl.pos);
-  return `<div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#2c2455,#231c46)">
+  return `<div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#1b2f50,#152640)">
     <span class="tok pl sel" style="position:static;transform:none">${p.number}</span>
     <span style="display:flex;flex-direction:column;min-width:0;flex:1"><button class="editable ell" data-a="profile" data-id="${p.id}" style="font-size:13px;font-weight:700;border-bottom-style:solid;border-color:transparent;text-align:left">${esc(shortName(p))}</button>
     <span class="lbl">${posBadge(sl.pos, lineOfPos(sl.pos))} 숙련도 ${pr} · ${profLevel(pr)} · 컨디션 ${Math.round(p.condition ?? 100)}%</span></span>
@@ -86,8 +86,8 @@ function rolePanel(app) {
     lst += `<div style="display:flex;flex-direction:column"><div class="lbl" style="padding:4px 6px 2px;display:flex;align-items:center;gap:6px"><span>${esc(c)}</span><span style="flex:1;height:1px;background:var(--line)"></span></div>`;
     for (const r of cats[c]) {
       const on = t.roles[i] === r.id;
-      lst += `<button data-a="role" data-r="${esc(r.id)}" style="display:flex;align-items:center;gap:7px;min-height:26px;padding:0 4px;border-radius:8px;border:1px solid ${on ? '#ffd54a66' : 'transparent'};background:${on ? 'linear-gradient(90deg,#ffd54a22,#2e2557)' : 'none'};color:#fff;text-align:left">
-        <span style="flex:none;width:15px;height:15px;border-radius:50%;border:2px solid ${on ? 'var(--yel)' : '#5a5190'};display:flex;align-items:center;justify-content:center;background:${on ? 'none' : 'var(--rail)'}">${on ? '<span style="width:7px;height:7px;border-radius:50%;background:var(--yel)"></span>' : ''}</span>
+      lst += `<button data-a="role" data-r="${esc(r.id)}" style="display:flex;align-items:center;gap:7px;min-height:26px;padding:0 4px;border-radius:8px;border:1px solid ${on ? '#ffd54a66' : 'transparent'};background:${on ? 'linear-gradient(90deg,#ffd54a22,#1c3152)' : 'none'};color:#fff;text-align:left">
+        <span style="flex:none;width:15px;height:15px;border-radius:50%;border:2px solid ${on ? 'var(--yel)' : '#3a5a85'};display:flex;align-items:center;justify-content:center;background:${on ? 'none' : 'var(--rail)'}">${on ? '<span style="width:7px;height:7px;border-radius:50%;background:var(--yel)"></span>' : ''}</span>
         <span class="ell" data-fit style="flex:1;font-size:11px;font-weight:${on ? 700 : 400}">${esc(r.name)}</span>${stars(roleStars(p, r.id), 7)}</button>`;
     }
     lst += '</div>';
@@ -96,12 +96,12 @@ function rolePanel(app) {
   const duty = t.duties[i] || defaultDuty(role.id);
   const seg = ['def', 'bal', 'att'].map(d => `<button class="${duty === d && !t.free[i] ? 'on ' + (d === 'att' ? 'att' : d === 'def' ? 'def' : '') : ''}" data-a="duty" data-d="${d}" ${role.duties.includes(d) && !t.free[i] ? '' : 'disabled'}>${role.duties.includes(d) ? '' : I.lock}${DUTY_LABEL[d]}</button>`).join('');
   const right = `<div style="flex:none;width:178px;display:flex;flex-direction:column;gap:6px;padding:6px 10px 6px 0">
-    <div style="padding:6px 8px;border-radius:10px;background:#0f0b2088;border:1px solid #2b2452;display:flex;flex-direction:column;gap:3px">
-      <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700" class="ell">${esc(role.name)}<span class="tag" style="background:#a58bff22;color:var(--bar);font-weight:500">${esc(role.cat)}</span></span>
+    <div style="padding:6px 8px;border-radius:10px;background:#0f0b2088;border:1px solid #1c2f4d;display:flex;flex-direction:column;gap:3px">
+      <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700" class="ell">${esc(role.name)}<span class="tag" style="background:#5b9dff22;color:var(--bar);font-weight:500">${esc(role.cat)}</span></span>
       <span class="lbl" style="line-height:1.4">${esc(roleDesc(role))}</span></div>
     <div style="display:flex;flex-direction:column;gap:3px"><span class="lbl">성향</span><div class="seg">${seg}</div></div>
     <div style="display:flex;gap:6px">
-      <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:4px;height:32px;padding:0 6px;border-radius:9px;background:#0f0b2088;border:1px solid #2b2452"><span style="font-size:11px;white-space:nowrap">프리롤</span><button class="sw ${t.free[i] ? 'on' : ''}" data-a="free" role="switch" aria-checked="${!!t.free[i]}" aria-label="프리롤" ${sl.pos === 'GK' ? 'disabled' : ''}></button></div>
+      <div style="flex:1;display:flex;align-items:center;justify-content:space-between;gap:4px;height:32px;padding:0 6px;border-radius:9px;background:#0f0b2088;border:1px solid #1c2f4d"><span style="font-size:11px;white-space:nowrap">프리롤</span><button class="sw ${t.free[i] ? 'on' : ''}" data-a="free" role="switch" aria-checked="${!!t.free[i]}" aria-label="프리롤" ${sl.pos === 'GK' ? 'disabled' : ''}></button></div>
       <button class="btn" data-a="detail" style="flex:1;height:32px;padding:0 6px;justify-content:space-between;color:#fff" ${t.free[i] ? 'disabled' : ''}>세부 조정${I.chevR}</button></div>
     ${t.free[i] ? '<span class="lbl" style="color:var(--yel)">프리롤: 역할·성향·세부 조정을 무시하고 능력치(창의성·판단력 등)로 스스로 움직임</span>' : ''}
     ${t.free.filter(Boolean).length >= 2 ? '<span class="alert"><i>!</i>프리롤이 2명 이상이면 위치가 겹치거나 비는 곳이 생길 수 있음</span>' : ''}

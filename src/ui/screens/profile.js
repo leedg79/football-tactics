@@ -30,11 +30,11 @@ function hexagon(p, size = 122) {
   const vals = axes.map(([, ks]) => Math.round(ks.reduce((s, k) => s + p.attrs[k], 0) / ks.length));
   const cx = size / 2, cy = size / 2 + 2, R = size * 0.34;
   const pt = (i, r) => [cx + r * Math.sin(Math.PI * 2 * i / 6), cy - r * Math.cos(Math.PI * 2 * i / 6)];
-  const poly = (r, f) => '<polygon points="' + [0, 1, 2, 3, 4, 5].map(i => pt(i, r).map(v => v.toFixed(1)).join(',')).join(' ') + `" fill="${f}" stroke="#4a4178" stroke-width="1"/>`;
-  let g = poly(R, '#0f0b20') + [0.8, 0.6, 0.4, 0.2].map(f => poly(R * f, 'none')).join('');   // 눈금 50·60·70·80·90
-  for (let i = 0; i < 6; i++) { const [x, y] = pt(i, R); g += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#4a4178"/>`; }
+  const poly = (r, f) => '<polygon points="' + [0, 1, 2, 3, 4, 5].map(i => pt(i, r).map(v => v.toFixed(1)).join(',')).join(' ') + `" fill="${f}" stroke="#2b4870" stroke-width="1"/>`;
+  let g = poly(R, '#0a1220') + [0.8, 0.6, 0.4, 0.2].map(f => poly(R * f, 'none')).join('');   // 눈금 50·60·70·80·90
+  for (let i = 0; i < 6; i++) { const [x, y] = pt(i, R); g += `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#2b4870"/>`; }
   const rr = v => R * Math.max(0.06, Math.min(1, (v - 40) / 50));   // 40 → 중심, 90 이상 → 끝
-  g += '<polygon points="' + vals.map((v, i) => pt(i, rr(v)).map(n => n.toFixed(1)).join(',')).join(' ') + '" fill="#a58bff55" stroke="#a58bff" stroke-width="1.6" stroke-linejoin="round"/>';
+  g += '<polygon points="' + vals.map((v, i) => pt(i, rr(v)).map(n => n.toFixed(1)).join(',')).join(' ') + '" fill="#5b9dff55" stroke="#5b9dff" stroke-width="1.6" stroke-linejoin="round"/>';
   vals.forEach((v, i) => { const [x, y] = pt(i, rr(v)); g += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.2" fill="#fff"/>`; });
   const lab = axes.map(([n], i) => { const [x, y] = pt(i, R + 13); return `<span style="position:absolute;left:${x.toFixed(0)}px;top:${y.toFixed(0)}px;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;line-height:1.05;white-space:nowrap"><span style="font-size:9px;color:var(--sub)">${n}</span><span class="num" style="font-size:11px;font-weight:500">${vals[i]}</span></span>`; }).join('');
   return `<div style="position:relative;width:${size}px;height:${size + 4}px;margin:0 auto"><svg width="${size}" height="${size + 4}" viewBox="0 0 ${size} ${size + 4}" role="img" aria-label="능력 육각형">${g}</svg>${lab}</div>`;
@@ -58,7 +58,7 @@ function posPitch(p, edit) {
     if (!c && !edit) continue;
     const [x, y] = GROUP_XY[g];
     const look = c ? `background:${c};color:#10240c;box-shadow:0 1px 3px #00000080`
-      : lv === '미흡' ? 'background:#8f88b8;color:#1b1533;opacity:.75' : 'background:#00000033;color:#ffffffaa;border:1px dashed #ffffff88';
+      : lv === '미흡' ? 'background:#8ea0ba;color:#101b2e;opacity:.75' : 'background:#00000033;color:#ffffffaa;border:1px dashed #ffffff88';
     const ring = edit && g === main ? ';outline:1.5px solid #fff;outline-offset:1px' : '';
     s += `<${edit ? `button data-a="profCycle" data-g="${g}" aria-label="${POS_NAME[g]} ${c || lv === '미흡' ? lv : '없음'}"` : 'span'} title="${g} ${p.prof[g]} · ${lv}" style="position:absolute;left:${(y / 68 * 84 + 8).toFixed(1)}%;top:${((1 - x / 105) * 86 + 7).toFixed(1)}%;transform:translate(-50%,-50%);min-width:28px;height:15px;padding:0 4px;border-radius:8px;${look};font:700 10px/15px var(--n);text-align:center${ring}">${g}</${edit ? 'button' : 'span'}>`;
   }
@@ -76,7 +76,7 @@ function header(app, c) {
   const best = rolesForPos(pos).map(r => ({ r, s: roleStars(p, r.id) })).sort((a, b) => b.s - a.s)[0];
   const num = e && e.k === 'number'
     ? `<input class="inl num" style="width:38px;height:38px;border-radius:50%;text-align:center;font-size:17px;font-weight:700" inputmode="numeric" maxlength="2" value="${esc(dv(app, 'number', p.number))}" data-i="draft" data-d="number" data-k="metaKey" data-blur="metaBlur" data-f="number" aria-label="등번호">`
-    : `<button ${editable ? 'data-a="editMeta" data-f="number"' : 'disabled'} aria-label="등번호 ${p.number}${editable ? ' 수정' : ''}" style="position:relative;flex:none;padding:0;border:0;background:none"><span class="tok pl" style="position:static;transform:none;width:38px;height:38px;font-size:17px">${p.number}</span>${editable ? `<span style="position:absolute;right:-5px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:#2e2557;border:1px solid #4a3f80;color:var(--sub);display:flex;align-items:center;justify-content:center">${I.pencil}</span>` : ''}</button>`;
+    : `<button ${editable ? 'data-a="editMeta" data-f="number"' : 'disabled'} aria-label="등번호 ${p.number}${editable ? ' 수정' : ''}" style="position:relative;flex:none;padding:0;border:0;background:none"><span class="tok pl" style="position:static;transform:none;width:38px;height:38px;font-size:17px">${p.number}</span>${editable ? `<span style="position:absolute;right:-5px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:#1c3152;border:1px solid #2b4a75;color:var(--sub);display:flex;align-items:center;justify-content:center">${I.pencil}</span>` : ''}</button>`;
   const name = e && e.k === 'name'
     ? `<span style="display:flex;align-items:center;gap:4px"><input class="inl" style="width:58px;height:22px" value="${esc(dv(app, 'lastName', p.lastName))}" data-i="draft" data-d="lastName" data-k="nameKey" data-f="lastName" aria-label="성" placeholder="성"><input class="inl" style="width:90px;height:22px" value="${esc(dv(app, 'firstName', p.firstName))}" data-i="draft" data-d="firstName" data-k="nameKey" data-f="firstName" aria-label="이름" placeholder="이름">
        <label class="lbl" style="display:flex;align-items:center;gap:3px"><input type="checkbox" data-c="foreign" ${p.foreign ? 'checked' : ''}>외국인</label><button class="btn sm pri" data-a="nameOk">확인</button></span>`
@@ -87,21 +87,21 @@ function header(app, c) {
   const age = e && e.k === 'age'
     ? `<input class="inl" style="width:34px;height:18px" inputmode="numeric" maxlength="2" value="${esc(dv(app, 'age', p.age))}" data-i="draft" data-d="age" data-k="metaKey" data-blur="metaBlur" data-f="age" aria-label="나이">`
     : editable ? `<button class="editable" data-a="editMeta" data-f="age">${p.age}세</button>` : `<span>${p.age}세</span>`;
-  const pips = (label, f, n) => `<span style="display:flex;align-items:center;gap:4px;white-space:nowrap">${label}<span style="display:flex;gap:2px">${[1, 2, 3, 4, 5].map(k => `<button ${editable ? `data-a="foot" data-f="${f}" data-v="${k}"` : 'disabled'} aria-label="${label} 숙련도 ${k}" style="width:9px;height:9px;padding:0;border:0;border-radius:50%;background:${k <= n ? '#43c27a' : '#3a3166'};cursor:${editable ? 'pointer' : 'default'}"></button>`).join('')}</span></span>`;
+  const pips = (label, f, n) => `<span style="display:flex;align-items:center;gap:4px;white-space:nowrap">${label}<span style="display:flex;gap:2px">${[1, 2, 3, 4, 5].map(k => `<button ${editable ? `data-a="foot" data-f="${f}" data-v="${k}"` : 'disabled'} aria-label="${label} 숙련도 ${k}" style="width:9px;height:9px;padding:0;border:0;border-radius:50%;background:${k <= n ? '#43c27a' : '#22385a'};cursor:${editable ? 'pointer' : 'default'}"></button>`).join('')}</span></span>`;
   const cond = Math.round(p.condition ?? 100);
   return `<div class="card" style="flex:none;height:62px;padding:0 12px;display:flex;align-items:center;gap:12px">${num}
     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">${name}
       <span style="display:flex;align-items:center;gap:10px;font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden">${age}${height}${pips('왼발', 'footL', p.footL)}${pips('오른발', 'footR', p.footR)}</span></div>
     <div style="flex:none;display:flex;flex-direction:column;gap:3px;width:118px"><span class="lbl ell">${roleId ? esc(ROLES[roleId].name) : '-'}${slot >= 0 ? '' : ' (후보)'}</span>${roleId ? stars(roleStars(p, roleId)) : ''}<span class="lbl ell">추천 ${esc(best?.r.name || '-')} ${best?.s ?? ''}</span></div>
     <div style="flex:none;display:flex;flex-direction:column;gap:3px;width:70px"><span class="lbl">컨디션</span><span class="meter" style="height:5px"><span style="width:${cond}%;height:5px;background:linear-gradient(90deg,#43c27aaa,#43c27a)"></span></span><span class="num" style="font-weight:600;font-size:12px;color:var(--ok)">${cond}%</span></div>
-    <div style="flex:none;width:50px;height:50px;border-radius:50%;background:conic-gradient(var(--yel) 0 ${ovr / 120 * 100}%,#3a3166 ${ovr / 120 * 100}% 100%);display:flex;align-items:center;justify-content:center"><span style="width:40px;height:40px;border-radius:50%;background:#1f1a3b;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1"><b class="num" style="font-size:17px;color:var(--yel)">${ovr}</b><span style="font-size:8px;color:var(--sub)">OVR</span></span></div></div>`;
+    <div style="flex:none;width:50px;height:50px;border-radius:50%;background:conic-gradient(var(--yel) 0 ${ovr / 120 * 100}%,#22385a ${ovr / 120 * 100}% 100%);display:flex;align-items:center;justify-content:center"><span style="width:40px;height:40px;border-radius:50%;background:#13213a;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1"><b class="num" style="font-size:17px;color:var(--yel)">${ovr}</b><span style="font-size:8px;color:var(--sub)">OVR</span></span></div></div>`;
 }
 
 function photoBox(app, p, editable) {
   const src = app.photos?.[p.id];
   const input = editable ? `<input type="file" accept="image/*" data-c="photo" style="display:none" id="photoIn">` : '';
   if (src) return `<div class="photo has"><img src="${src}" alt="${esc(fullName(p))} 사진">${editable ? `<div class="ph-actions"><label class="btn sm" for="photoIn">변경</label><button class="btn sm" data-a="photoDel">${I.trash}삭제</button></div>${input}` : ''}</div>`;
-  return `<div class="photo"><span style="width:42px;height:42px;border-radius:50%;background:#2e2557;border:1px solid #4a3f80;color:var(--bar);display:flex;align-items:center;justify-content:center">${I.cam}</span>
+  return `<div class="photo"><span style="width:42px;height:42px;border-radius:50%;background:#1c3152;border:1px solid #2b4a75;color:var(--bar);display:flex;align-items:center;justify-content:center">${I.cam}</span>
     ${editable ? `<label class="btn pri" for="photoIn">사진 추가</label>${input}<span class="lbl dim" style="text-align:center;line-height:1.35">JPG·PNG<br>이 기기에만 저장</span>` : '<span class="lbl dim">사진 없음</span>'}</div>`;
 }
 
@@ -125,8 +125,8 @@ export function render(app) {
   } else {
     const groups = p.pos === 'GK' ? [ATTR_GROUPS[3], ATTR_GROUPS[1], ATTR_GROUPS[2]] : ATTR_GROUPS.slice(0, 3);
     const nEdited = Object.keys(p.attrs).filter(k => p.base && p.base[k] !== p.attrs[k]).length;
-    const legend = [['105+', '#ffd54a'], ['90+', '#43c27a'], ['70+', '#ffffff'], ['~69', '#8f88b8']].map(([t, cc]) => `<span style="display:flex;align-items:center;gap:4px;white-space:nowrap"><span style="width:8px;height:8px;border-radius:2px;background:${cc}"></span>${t}</span>`).join('');
-    const extra = `<div style="margin-top:8px;padding:6px 8px;border-radius:9px;background:#0f0b2088;border:1px solid #2b2452;display:flex;flex-direction:column;gap:6px"><span class="lbl" style="display:flex;flex-wrap:wrap;gap:4px 8px">${legend}</span>
+    const legend = [['105+', '#ffd54a'], ['90+', '#43c27a'], ['70+', '#ffffff'], ['~69', '#8ea0ba']].map(([t, cc]) => `<span style="display:flex;align-items:center;gap:4px;white-space:nowrap"><span style="width:8px;height:8px;border-radius:2px;background:${cc}"></span>${t}</span>`).join('');
+    const extra = `<div style="margin-top:8px;padding:6px 8px;border-radius:9px;background:#0f0b2088;border:1px solid #1c2f4d;display:flex;flex-direction:column;gap:6px"><span class="lbl" style="display:flex;flex-wrap:wrap;gap:4px 8px">${legend}</span>
       ${editable ? `<span class="lbl" style="display:flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:var(--yel)"></span><span style="white-space:nowrap">수정 ${nEdited}개</span><span style="flex:1"></span><button class="btn sm" data-a="revert" ${nEdited ? '' : 'disabled'}>${I.undo}되돌리기</button></span>` : ''}</div>`;
     const col = (g, ex = '') => {
       const avg = Math.round(g.keys.reduce((s, [k]) => s + p.attrs[k], 0) / g.keys.length);

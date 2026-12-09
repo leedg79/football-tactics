@@ -3,6 +3,7 @@ import { FORMATIONS } from '../data/formations.js';
 import { makeTactic, autoLineup, effectiveOvr, fillDuties, DEFAULT_TEAM_INSTR } from '../tactics/resolve.js';
 import { slotsOf } from '../data/formations.js';
 import { makeRng } from '../core/rng.js';
+import { ROLES } from '../data/roles.js';
 
 const LIKES = {
   att: { '4-3-3 원볼란치': 6, '4-2-3-1': 4, '3-4-3': 5, '4-3-3 더블': 3, '3-4-2-1': 3, '4-4-2 다이아': 2, '4-2-2-2': 3 },
@@ -42,6 +43,16 @@ export function aiTactic(team, seed = 7) {
   const prefer = team.teamColor.line === 'att' ? 'att' : team.teamColor.line === 'def' ? 'def' : null;
   const t = makeTactic(team, form, prefer);
   fillDuties(t, prefer || 'bal');
+  // 수비형 팀이라도 전원 '수비' 임무는 아님: 공격 자원은 균형 이상, 풀백 1명·중앙 미드 최대 2명은 균형
+  if (prefer === 'def') {
+    let fb = 0, cm = 0;
+    t.roles.forEach((r, i) => {
+      const R = ROLES[r]; if (!R || !R.duties.includes('bal')) return;
+      if (['ST', 'W', 'AM', 'WM'].includes(R.group) && t.duties[i] === 'def') t.duties[i] = 'bal';
+      else if ((R.group === 'FB' || R.group === 'WB') && fb < 1) { t.duties[i] = 'bal'; fb++; }
+      else if (R.group === 'CM' && cm < 2) { t.duties[i] = 'bal'; cm++; }
+    });
+  }
   t.team = teamInstructionsFor(team.teamColor);
   t.name = 'AI 전술';
   return t;

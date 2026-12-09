@@ -1063,7 +1063,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       let pressers = [];
       if (pt === opp && B.owner >= 0 && !B.inHands && !B.dead) {
         const pl = inst.pressLine;
-        const zone = pl === 'high' ? 105 : pl === 'mid' ? 68 : 45;
+        const zone = pl === 'high' ? 105 : pl === 'mid' ? 69 : 52.5;   // 압박 시작: 높음 상대 박스부터, 중간 상대 아크~하프라인 중간, 낮음 하프라인
         const counter = inst.onLoss === 'counterpress' && tick - T[ti].possSince < 50;
         if (BX < zone || counter) {
           const gsx = wx(ti, Math.max(0, BX - 2));
@@ -1102,6 +1102,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       // ── 기준점(앵커) ──
       const anchor = new Map();
       // 빌드업 형태: 기본 포메이션의 줄 구조를 유지하되 앞뒤 길이를 약 38m로 압축해 공과 함께 이동
+      const dxs = team.filter(m => !m.isGk).map(m => m.home.def.x), dMin = Math.min(...dxs), dMax = Math.max(...dxs);
       const bxs = team.filter(m => !m.isGk).map(m => m.home.base.x), baseMin = Math.min(...bxs), cmp = Math.min(1, 38 / Math.max(20, Math.max(...bxs) - baseMin));
       for (const e of team) {
         const h = e.home; let X, Y;
@@ -1122,11 +1123,12 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
           if (e.eff.drop >= 4 && BX < 65) { X -= (e.eff.drop - 3) * 4; Y += (BY - Y) * 0.15; }
           if (e.eff.overlap === 'over' && BX > 50 && Math.abs(BY - h.att.y) < 20) X += 4;
         } else {
-          const baseLine = 30 + (lineAdj - 3) * 5;
-          const bxl = Math.min(BX, BXp);
-          const backLine = clamp(baseLine - 2 + (bxl - 50) * 0.45, Math.min(10, bxl - 3), Math.max(bxl - 6, 7));
-          const pl = inst.pressLine;
-          X = backLine + (h.def.x - T[ti].minDef) * 0.62 + (h.base.x > 60 ? (pl === 'high' ? 8 : pl === 'low' ? -7 : 0) : 0);
+          // 블록 높이: 최전방을 압박 시작선(높음 88·중간 69·낮음 52m)에, 수비라인은 그 30m(낮음 36m) 아래, 미드필드 줄은 그 사이
+          // 공이 그 선보다 우리 골문 쪽으로 들어오면 블록 전체가 공 뒤로 물러남
+          const pl = inst.pressLine, bxl = Math.min(BX, BXp);
+          const F = (pl === 'high' ? 88 : pl === 'mid' ? 69 : 52) + (lineAdj - 3) * 2, Lm = pl === 'low' ? 36 : 30;
+          const frontX = clamp(Math.min(F, bxl + 8), 22, 92), backX = clamp(Math.min(frontX - Lm, Math.max(bxl - 6, 6)), 6, 62);
+          X = backX + (h.def.x - dMin) / Math.max(1, dMax - dMin) * (frontX - backX);
           Y = 34 + (h.def.y - 34) * 0.9 + (BY - 34) * 0.27;
           Y = 34 + (Y - 34) * (inst.funnel === 'center' ? 1.05 : 0.95);
           X = Math.min(X, BX + (h.base.x > 60 ? 18 : 6));
@@ -1257,6 +1259,41 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         }
         // Maintain separation in remaining cover positions rather than converging on the ball.
         for(const e of free){const t=target.get(e);if(!t)continue;for(const m of free){if(m===e)continue;const u=target.get(m);if(!u)continue;const dx=t.X-u.X,dy=t.Y-u.Y,d=Math.hypot(dx,dy);if(d>0.1&&d<5){t.X+=dx/d*(5-d)*.25;t.Y+=dy/d*(5-d)*.25;}}t.X=clamp(t.X,3,102);t.Y=clamp(t.Y,3,65);}
+        // ── 대인 압박: 상대가 압박 시작선 안에서 공을 가지면 각자 마크맨을 정함(높음 전원·중간 미드필드부터, 낮음은 지역) ──
+        {
+          const pl=inst.pressLine, pzone=pl==='high'?105:pl==='mid'?69:52.5;
+          const own=B.owner>=0?E[B.owner]:(B.pass&&B.owner<0?E[B.pass.from]:null);
+          if(pl!=='low'&&own&&own.ti===opp&&BX<pzone&&!B.dead){
+            const oppF=teamOf(opp).filter(o=>!o.isGk&&o!==own);
+            const rank=[...teamOf(opp).filter(o=>!o.isGk)].sort((a,b)=>lx(ti,b.x)-lx(ti,a.x));
+            const oLine=o=>{const r=rank.indexOf(o);return r<4?2:r<7?1:0;};
+            let mk=field.filter(e=>!pressers.includes(e)&&(pl==='high'||lineIdx(e)>=1));
+            if(pl==='high'&&inst.pressIntensity<5){const sp=mk.filter(e=>lineIdx(e)===0).sort((a,b)=>Math.abs(anchor.get(a).Y-34)-Math.abs(anchor.get(b).Y-34))[0];if(sp)mk=mk.filter(e=>e!==sp);}   // 최후방 1명은 커버
+            if(mk.length&&oppF.length){
+              const n=Math.max(mk.length,oppF.length),cost=[];
+              for(let i=0;i<n;i++){const row=[];for(let j=0;j<n;j++){const e=mk[i],o=oppF[j];
+                if(!e)row.push(0);else if(!o)row.push(60);
+                else{const a=anchor.get(e),OX=lx(ti,o.x),OY=ly(ti,o.y);row.push(Math.hypot(a.X-OX,a.Y-OY)+Math.abs(lineIdx(e)-oLine(o))*10+Math.hypot(OX-BX,OY-BY)*0.25);}}cost.push(row);}
+              const asg=hungarian(cost);
+              for(let i=0;i<mk.length;i++){const e=mk[i];let o=oppF[asg[i]];if(!o||cost[i][asg[i]]>50)continue;
+                // 마크맨이 바뀌면 알아채기까지는 원래 선수를 따라감
+                const old=e.mk&&E[e.mk.o];
+                if(old&&e.mk.o!==o.idx&&old.ti===opp&&Math.hypot(old.x-e.x,old.y-e.y)<14){if(e.mk.pend!==o.idx){e.mk.pend=o.idx;e.mk.at=tick+recogLag(e);}if(tick<e.mk.at)o=old;else e.mk={o:o.idx,since:tick};}
+                else if(!old||e.mk.o!==o.idx)e.mk={o:o.idx,since:tick};
+                const [ox,oy]=lagPos(o,reactLag(e)),OX=lx(ti,ox),OY=ly(ti,oy);
+                const dB=Math.hypot(OX-BX,OY-BY),k=clamp((dB-20)/15,0,1);
+                // 공 근처는 1~2m 바짝, 먼 쪽은 여유를 두고 공 쪽으로 치우쳐 압박 지원
+                const off=(1.5+k*7)*(1.25-0.5*e.n.marking);
+                const gx=-OX,gy=34-OY,gl=Math.hypot(gx,gy)||1,bx2=BX-OX,by2=BY-OY,bl=Math.hypot(bx2,by2)||1,w=0.35+0.4*k;
+                const ux=gx/gl*(1-w)+bx2/bl*w,uy=gy/gl*(1-w)+by2/bl*w,ul=Math.hypot(ux,uy)||1;
+                target.set(e,{X:clamp(OX+ux/ul*off,3,102),Y:clamp(OY+uy/ul*off,3,65)});
+                e.tightMark=dB<22?tick+3:0;
+                // 마크맨에게 패스가 가는 중이면 받는 지점으로 달려들어 받는 순간 압박
+                if(B.owner<0&&B.pass&&B.pass.to===o.idx){const PX=lx(ti,B.pass.tx),PY=ly(ti,B.pass.ty);if(Math.hypot(PX-lx(ti,e.x),PY-ly(ti,e.y))<14){const gd=Math.hypot(PX,PY-34)||1;target.set(e,{X:PX-PX/gd*1.2,Y:PY-(PY-34)/gd*1.2});e.jumpUntil=tick+6;offBall.jump=(offBall.jump||0)+1;}}
+              }
+            }
+          }
+        }
 
       } else {
         const receiver = B.owner<0 && B.pass && B.pass.to>=0 && E[B.pass.to]?.ti===ti ? E[B.pass.to] : null;
@@ -1305,7 +1342,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         }
         tx = clamp(tx, -1, L + 1); ty = clamp(ty, -1, W + 1);
         if (pt !== ti) { e.wall = null; e.intent = null; e.mv = null; T[ti].attackPlan=null; }
-        const hot = (pt === ti && e.intent?.kind === 'run') || pressers.includes(e) || (chase[ti] && chase[ti].e === e) || prio(e) || (e.sup && e.sup.until > tick) || e.runUntil > tick || e.rush || (e.wall && e.wall.until > tick) || (e.crash && pt === ti);
+        const hot = (e.jumpUntil || 0) > tick || (e.tightMark || 0) > tick || (pt === ti && e.intent?.kind === 'run') || pressers.includes(e) || (chase[ti] && chase[ti].e === e) || prio(e) || (e.sup && e.sup.until > tick) || e.runUntil > tick || e.rush || (e.wall && e.wall.until > tick) || (e.crash && pt === ti);
         // 목표 변화 완화 (급하지 않을 때)
         if (hot || e.tx == null) { e.tx = tx; e.ty = ty; }
         else { const k=e.intent?.kind==='support'?0.5:0.3; e.tx += (tx - e.tx) * k; e.ty += (ty - e.ty) * k; }

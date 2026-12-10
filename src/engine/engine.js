@@ -32,7 +32,8 @@ const ROLE_EX = { '센터백': ['SWITCH'], '노 넌센스 CB': ['HS2', 'SWITCH']
 const PRI_BONUS = [0.012, 0.008, 0.005, 0];
 
 const DT = 0.1, L = 105, W = 68, GH = 3.66, G = 9.81;
-const HALF_TICKS = 45 * 60 * 10;
+const TS = 1.25;   // 표시 시계 1초 = 실제 계산 0.8초: 72분을 계산해 90분으로 보여줌(플레이 수를 실제 경기에 맞춤)
+const HALF_TICKS = Math.round(45 * 60 * 10 / TS);
 export const FRAME_EVERY = 2;          // 5Hz
 export const FRAME_STRIDE = 48;        // 22선수×(x,y) + 공(x,y,z) + 소유자
 export const ENGINE_VERSION = 13;
@@ -179,9 +180,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     pass: null, shot: null, dead: null, inHands: false, setPiece: false, cross: null, ctrl: null, off: 0.45 };
 
   let tick = 0, half = 0, halfStart = 0, stoppage = [rng.int(60, 180), rng.int(90, 240)];
-  let halfEnd = HALF_TICKS + stoppage[0] * 10;
+  let halfEnd = HALF_TICKS + Math.round(stoppage[0] * 10 / TS);
   const score = [0, 0];
-  const clock = () => half === 0 ? Math.min((tick - halfStart) / 10, 45 * 60 + stoppage[0]) : 45 * 60 + (tick - halfStart) / 10;
+  const clock = () => half === 0 ? Math.min((tick - halfStart) / 10 * TS, 45 * 60 + stoppage[0]) : 45 * 60 + (tick - halfStart) / 10 * TS;
   const ev = (type, o) => { const r = { t: tick, c: Math.round(clock()), type, ...o }; if(type==='pass'){const k=passIntent.get(o.p);if(k){Object.assign(r,k);passIntent.delete(o.p);}} events.push(r); moraleOn(type, o); return r; };
   // ── 사기(0.6~1.2): 팀 전체·개인 사건으로 오르내림. 주장 리더십은 하락 폭만 줄이고, 침착성이 높으면 개인 변동이 작음 ──
   const capOf = ti => { let c = null; for (const m of teamOf(ti)) if (!c || m.baseN.leadership > c.baseN.leadership) c = m; return c; };
@@ -353,7 +354,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   function setDead(type, ti, x, y, taker = null, wait = 30) {
     closePendingPass('restart');passIntent.clear();
     B.owner = -1; B.vx = B.vy = B.vz = 0; B.z = 0; B.x = clamp(x, 0, L); B.y = clamp(y, 0, W);
-    B.pass = null; B.shot = null; B.cross = null; B.inHands = false; B.ctrl = null; B.off = .45; B.setPiece = false;
+    B.pass = null; B.shot = null; B.cross = null; B.inHands = false; B.ctrl = null; B.off = .45; B.setPiece = false; B.spKick = null;
     if (taker == null) {
       let best = null, bd = 1e9;
       for (const e of teamOf(ti)) {
@@ -411,6 +412,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       B.vx = Math.cos(ang) * v0; B.vy = Math.sin(ang) * v0; B.vz = 0; B.z = 0;
     }
     if(['pass','long','cross','goalKick'].includes(kind))passIntent.set(e.idx,{intentD:d,kickSpeed:Math.hypot(B.vx,B.vy,B.vz)*3.6,kickTick:tick,kickKind:kind,originX:B.x,originY:B.y,targetX:tx,targetY:ty,intentProg:T[e.ti].dir*(tx-B.x),intentDy:ty-B.y});
+    B.spKick = B.setPiece ? { by: e.idx, type: B.restartType } : null;   // 세트피스에서 찬 공(다른 선수가 닿기 전까지)
     B.owner = -1; B.inHands = false; B.setPiece = false; B.ctrl = null;
     B.lastTouch = e.idx; B.lastTeam = e.ti;
     e.noTouch = 4; e.cool = 0; e.action = null;
@@ -543,6 +545,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         // 사이드 전환·대각선 공간패스: 공이 흘러 나가지 않게 목표를 사이드라인에서 10m 안쪽으로
         const PY = g.type !== 'feet' && g.type !== 'cutback' && Math.abs(g.PY - Y) >= 15 ? clamp(g.PY, 10, 58) : clamp(g.PY, 1.5, 66.5);
         const d = Math.hypot(PX - X, PY - Y);
+        if (PX < 6 && Math.abs(PY - 34) < 12) continue;   // 우리 골문 앞(골라인 6m·중앙 좌우 12m)으로 보내는 패스는 고르지 않음
+        if (e.isGk && PX < X + 1) continue;                // 골키퍼는 자기 골라인 쪽으로 패스하지 않음
         if (d < 2.5 || d > range) continue;
         const offside = MX > 52.5 && MX > lx(ti, B.x) && MX > offLine + 0.3;
         // 공간 패스(선수가 이동해서 받음)는 수직·대각선 전진일 때만. 옆으로 가는 연결은 발밑 패스로 처리
@@ -1907,8 +1911,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     e.dist += sp * DT;
     // 체력
     const load = 0.00055 + 0.0045*(sp/8)**2 + 0.00065*Math.min(1,dv/Math.max(.1,amax))**2 + (e.dribbleRun?.kind==='breakthrough'?.0045:e.dribbleRun?.kind==='escape'?.0036:0);
-    e.stam -= load * (1.45-.65*Math.min(1,e.baseN.stamina));
-    if(sp<2)e.stam+=.00045*e.baseN.recovery;
+    e.stam -= load * (1.45-.65*Math.min(1,e.baseN.stamina)) * TS;   // 표시 시간 기준 체력 소모
+    if(sp<2)e.stam+=.00045*e.baseN.recovery*TS;
     e.stam=clamp(e.stam,0,100);
     e.mist *= 0.9996;   // 실수 기억은 몇 분에 걸쳐 옅어짐
   }
@@ -2350,6 +2354,10 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         ev('goalKick', { team: defTi }); const gk = E.find(e => e.ti === defTi && e.isGk); setDead('goalKick', defTi, wx(defTi, 5.5), 34, gk, 40);
         return;
       }
+      // 규칙: 골킥·프리킥·스로인·코너킥이 다른 선수에게 닿지 않고 자기 골문에 들어가면 자책골이 아니라 상대 코너킥
+      if (inGoalY && !sh && B.spKick && B.spKick.by === B.lastTouch && E[B.lastTouch].ti === defTi) {
+        B.pass = null; B.spKick = null; setDead('corner', atkTi, wx(atkTi, L), B.y < W / 2 ? 0.5 : W - 0.5, null, 45); ev('corner', { team: atkTi }); return;
+      }
       if (inGoalY) {
         score[atkTi]++;
         const scorer = sh ? sh.by : B.lastTouch;
@@ -2497,13 +2505,13 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   kickoff(0);
   ev('half', { n: 1 });
   record();
-  const totalEst = 2 * HALF_TICKS + (stoppage[0] + stoppage[1]) * 10;
+  const totalEst = 2 * HALF_TICKS + Math.round((stoppage[0] + stoppage[1]) * 10 / TS);
   while (true) {
     tick++;
     { const b = (tick % 16) * 44; for (const e of E) { HP[b + e.idx * 2] = e.x; HP[b + e.idx * 2 + 1] = e.y; } }
     if (tick - halfStart >= halfEnd) {
       if (half === 0) {
-        closePendingPass('half');half = 1; halfStart = tick; halfEnd = HALF_TICKS + stoppage[1] * 10;
+        closePendingPass('half');half = 1; halfStart = tick; halfEnd = HALF_TICKS + Math.round(stoppage[1] * 10 / TS);
         T[0].dir *= -1; T[1].dir *= -1;
         ev('half', { n: 2 });
         // 하프타임 회복
@@ -2511,10 +2519,10 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         kickoff(1);
       } else break;
     }
-    if(tick%50===0){for(const ti of [0,1]){losingT[ti]=score[ti]<score[1-ti];for(const m of teamOf(ti))m.mor=(m.mor??1)+(1-(m.mor??1))*0.05*(5/60);if(losingT[ti])moraleTeam(ti,-(clock()>75*60?0.008:0.004)*(5/60),true);}
+    if(tick%50===0){for(const ti of [0,1]){losingT[ti]=score[ti]<score[1-ti];for(const m of teamOf(ti))m.mor=(m.mor??1)+(1-(m.mor??1))*0.05*(5*TS/60);if(losingT[ti])moraleTeam(ti,-(clock()>75*60?0.008:0.004)*(5*TS/60),true);}
       for(const e of E)refresh(e);
       if(tick%600===0)moraleTrace.push([Math.round(clock()/60),...[0,1].map(ti=>+(teamOf(ti).reduce((v,m)=>v+(m.mor??1),0)/teamOf(ti).length).toFixed(3))]);for(const t of T)t.lossE=(t.lossE||0)*0.992;}   // 압박 체감은 1분에 약 10%씩 줄어듦   // 체력 반영 능력치는 5초마다(속도 최적화)
-    if(tick%9000===0)conditionHistory.push({minute:tick/600,values:E.map(e=>+e.stam.toFixed(2))});
+    if(tick%7200===0)conditionHistory.push({minute:Math.round(tick/600*TS),values:E.map(e=>+e.stam.toFixed(2))});
     if (pending.length) processChanges();
     if (B.dead) deadBall();
     if (tick % 3 === 0 || B.dead) updateTargets();
@@ -2559,7 +2567,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     nFrames,
     frames: buf ? buf.slice(0, nFrames * FRAME_STRIDE) : null,
     events,
-    decisionStats, offBall, moraleTrace,
+    decisionStats, offBall, moraleTrace, timeScale: TS,
     distance: E.map(e => Math.round(e.dist)),
     stamina: E.map(e => Math.round(e.stam)), conditionHistory, effectiveAttrs:E.map(e=>Object.fromEntries(ATTR_KEYS.map(k=>[k,+(e.n[k]*100).toFixed(2)]))),
     tacticsSnapshot: tacticsAtStart,

@@ -157,8 +157,9 @@ export function createReplay(canvas, log, opts = {}) {
 export function clockAt(log, frame) {
   const tick = frame * log.frameEvery;
   const h2 = log.halves[1]?.start ?? Infinity;
-  if (tick < h2) return tick / 10;
-  return 45 * 60 + (tick - h2) / 10;
+  const ts = log.timeScale || 1;   // 72분 계산 → 90분 표시
+  if (tick < h2) return tick / 10 * ts;
+  return 45 * 60 + (tick - h2) / 10 * ts;
 }
 export function fmtClock(sec) {
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);

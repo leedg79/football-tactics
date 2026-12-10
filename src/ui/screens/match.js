@@ -4,6 +4,7 @@ import { esc, I } from '../dom.js';
 import { playMatch } from '../../match/match.js';
 import { createReplay, clockAt, attachScrub } from '../../replay/renderer.js';
 import { teamStats, playerStats } from '../../analysis/stats.js';
+import { matchDigest, tacticSnap, tacticDiff } from '../../analysis/career.js';
 import { matchesDB } from '../../save/store.js';
 import { TEAM_LINES, TEAM_STYLES } from '../../data/generator.js';
 import { SHOUTS, SHOUT_CONFLICT } from '../../engine/engine.js';
@@ -82,7 +83,7 @@ export function render(app) {
         <div style="text-align:center;width:220px"><div class="lbl">원정 · AI 감독</div><div class="ell" style="font-size:18px;font-weight:700">${esc(opp.name)}</div><div class="lbl">${TEAM_LINES[opp.teamColor.line]}${opp.teamColor.style !== 'none' ? ' · ' + TEAM_STYLES[opp.teamColor.style] : ''} · ${esc(opp.tactic.formation)}</div></div>
       </div>
       ${phase === 'sim' ? `<div style="width:360px;display:flex;flex-direction:column;gap:6px;align-items:center"><span class="lbl">경기 계산 중…</span><span class="meter" style="width:100%;height:8px"><span id="simbar" style="width:${Math.round((ui.simProgress || 0) * 100)}%;height:8px;background:linear-gradient(90deg,#3c646d,#b3a5f1)"></span></span></div>`
-      : `<div style="display:flex;gap:10px"><button class="btn" data-a="nav" data-to="tactics">전술 확인</button><button class="btn" data-a="nav" data-to="home">상대 설정</button><button class="btn gold" data-a="kick" style="height:36px;padding:0 22px">킥오프${I.next}</button></div>
+      : `<div style="display:flex;gap:10px"><button class="btn" data-a="nav" data-to="tactics">전술 확인</button><button class="btn" data-a="nav" data-to="settings">상대 설정</button><button class="btn gold" data-a="kick" style="height:36px;padding:0 22px">킥오프${I.next}</button></div>
         <span class="lbl">경기는 먼저 끝까지 계산한 뒤 2D로 재생함 · 같은 기록으로 리플레이·스탯·히트맵·패스맵을 만듦</span>`}
     </div>`;
     return topbar(app, '경기', phase === 'sim' ? '계산 중' : '킥오프 준비') + `<div class="content">${content}</div>` + tacMenuSheet(app);
@@ -172,7 +173,11 @@ async function storeResult(app, log, reuseId = null) {
   const ts = teamStats(log), ps = playerStats(log);
   const ratings = {};
   for (const p of ps) if (p.team === 0) ratings[p.id] = { rating: p.rating, goals: p.goals, assists: p.assists };
-  const summary = { id, at: Date.now(), opp: log.teams[1].name, oppColor: app.state.opp.teamColor, score: log.score, formation: log.teams[0].formation, oppFormation: log.teams[1].formation, tactic: log.teams[0].tacticName, xg: ts.map(s => +s.xg.toFixed(2)), ratings, seed: log.seed };
+  const prevH = (app.state.history || []).filter(h => h.id !== id).slice(-1)[0];
+  const startTac = app.matchSetup?.home?.tactic || app.tactic, snap = tacticSnap(startTac);
+  let dg = null; try { dg = matchDigest(log); } catch (e) { console.error(e); }
+  const summary = { id, at: Date.now(), opp: log.teams[1].name, oppColor: app.state.opp.teamColor, score: log.score, formation: startTac.formation || log.teams[0].formation, oppFormation: log.teams[1].formation, tactic: log.teams[0].tacticName, xg: ts.map(s => +s.xg.toFixed(2)), ratings, seed: log.seed,
+    snap, changes: tacticDiff(prevH?.snap, snap), liveChanges: (app.matchSetup?.changes || []).length, dg };
   app.state.history = [...(app.state.history || []).filter(h => h.id !== id), summary].slice(-60);
   // 컨디션: 경기 후 남은 체력 반영 (다음 경기 전 일부 회복) — 경기 시작 때 값 기준
   const startCond = app.matchSetup ? Object.fromEntries(app.matchSetup.home.team.players.map(p => [p.id, p.condition ?? 100])) : {};

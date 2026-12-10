@@ -298,7 +298,8 @@ function checkView(app, log) {
 
 export function render(app) {
   const id = app.ui.recordId;
-  if (!id) return topbar(app, '기록', `${(app.state.history || []).length}경기`) + `<div class="content">${list(app)}</div>` + tacMenuSheet(app);
+  const menuBtns = `<button class="btn sm" data-a="nav" data-to="title">${I.left}메뉴</button><button class="btn sm" data-a="nav" data-to="home">게임으로</button>`;
+  if (!id) return topbar(app, '기록', `${(app.state.history || []).length}경기`, menuBtns) + `<div class="content">${list(app)}</div>` + tacMenuSheet(app);
   const rep = app.reportLog && app.reportLog.id === id ? app.reportLog : null;
   const tabs = `<div class="tabs">${TABS.map(([k, l]) => `<button data-a="rtab" data-t="${k}" class="${app.ui.reportTab === k ? 'on' : ''}"><span style="font-size:10px;white-space:nowrap">${l}</span></button>`).join('')}</div>`;
   const back = `<button class="btn sm" data-a="list">${I.left}목록</button>`;

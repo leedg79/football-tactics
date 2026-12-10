@@ -6,14 +6,18 @@ import { aiTactic } from './ai/manager.js';
 import { loadState, saveState } from './save/store.js';
 import { esc, I, EMBLEM, fitText } from './ui/dom.js';
 import * as Home from './ui/screens/home.js';
+import * as Settings from './ui/screens/settings.js';
+import * as Title from './ui/screens/title.js';
+import { photosDB } from './save/store.js';
 import * as Squad from './ui/screens/squad.js';
 import * as Profile from './ui/screens/profile.js';
 import * as Tactics from './ui/screens/tactics.js';
 import * as Match from './ui/screens/match.js';
 import * as Records from './ui/screens/records.js';
 
-const SCREENS = { home: Home, squad: Squad, profile: Profile, tactics: Tactics, match: Match, records: Records };
-const RAIL = [['home', '홈', I.home], ['squad', '선수단', I.squad], ['tactics', '전술', I.tac], ['match', '경기', I.match], ['records', '기록', I.data]];
+const SCREENS = { home: Home, squad: Squad, profile: Profile, tactics: Tactics, match: Match, records: Records, settings: Settings, splash: Title.Splash, title: Title.Menu };
+const RAIL = [['home', '홈', I.home], ['squad', '선수단', I.squad], ['tactics', '전술', I.tac], ['match', '경기', I.match], ['settings', '설정', I.gear]];
+const NO_RAIL = new Set(['splash', 'title', 'records']);   // 게임 밖 화면: 로고, 초기 메뉴, 기록
 
 function newState() {
   const our = makeTeam({ name: '우리 팀', short: 'OUR', seed: Math.floor(Math.random() * 1e6), ovr: 75, line: 'bal', kit: '#e6e9e8', kitText: '#202a31' });
@@ -34,7 +38,7 @@ export function buildOpp(our, cfg) {
 
 export const app = {
   state: null,
-  ui: { screen: 'tactics', tab: 'lineup', sel: null, pick: null, sheet: null, panel: null, profile: null, profileTeam: 'our', profileTab: 'info', editing: null, teamTab: 'def', previewMode: 'att', squadTeam: 'our', recordId: null, reportTab: 'summary' },
+  ui: { screen: 'splash', tab: 'lineup', sel: null, pick: null, sheet: null, panel: null, profile: null, profileTeam: 'our', profileTab: 'info', editing: null, teamTab: 'def', previewMode: 'att', squadTeam: 'our', recordId: null, reportTab: 'summary' },
   root: null,
   get tactic() { return this.state.our.tactics[this.state.our.active]; },
   set tactic(t) { this.state.our.tactics[this.state.our.active] = t; },
@@ -47,8 +51,8 @@ export const app = {
   render() {
     const S = SCREENS[this.ui.screen];
     const railKey = this.ui.screen === 'profile' ? 'squad' : this.ui.screen;
-    const rail = `<nav class="rail"><div class="emb">${EMBLEM}</div>${RAIL.map(([k, l, ic]) => `<button data-a="nav" data-to="${k}" class="${railKey === k ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}</nav>`;
-    this.root.innerHTML = rail + `<div class="main">${S.render(this)}</div>`;
+    const rail = NO_RAIL.has(this.ui.screen) ? '' : `<nav class="rail"><button class="emb" data-a="nav" data-to="title" aria-label="초기 화면" style="border:0;background:none;padding:0">${EMBLEM}</button>${RAIL.map(([k, l, ic]) => `<button data-a="nav" data-to="${k}" class="${railKey === k ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}</nav>`;
+    this.root.innerHTML = rail + `<div class="main${rail ? '' : ' full'}">${S.render(this)}</div>`;
     S.after && S.after(this, this.root);
     fitText(this.root);
   },
@@ -125,6 +129,7 @@ export function boot() {
   }
   if (!app.state.opp?.tactic) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
   for (const p of app.state.our.players) p.condition = 100;   // 싱글 모드: 컨디션은 항상 100%
+  photosDB.get('__teamLogo__').then(v => { app.teamLogo = v || null; if (v && app.root.querySelector('.team-logo')) app.render(); }).catch(() => {});
   scaleStage();
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);

@@ -3,6 +3,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 
 const svg = (inner, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 export const I = {
+  gear: svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M6 18l1.6-1.6M16.4 7.6L18 6"/>'),
   home: svg('<path d="M4 11l8-6.5 8 6.5v8.5a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="currentColor" fill-opacity=".18"/>'),
   squad: svg('<path d="M7.5 5.5l2.2-1.5h4.6l2.2 1.5 3 2-1.6 3-1.9-.9V19H7.5V9.6l-1.9.9L4 7.5z" fill="currentColor" fill-opacity=".18"/>'),
   tac: svg('<rect x="3.5" y="4" width="17" height="16" rx="2" fill="currentColor" fill-opacity=".18"/><path d="M3.5 12h17M12 4v16"/><circle cx="12" cy="12" r="2.6"/>'),

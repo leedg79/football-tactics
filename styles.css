@@ -260,3 +260,48 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline-color:var
 #overview small{font-size:8px;color:var(--sub);font-weight:400}
 /* 경기 시작 대기 */
 .start-ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgba(10,15,20,.55);border-radius:inherit}
+/* 시작 로고·초기 메뉴 */
+.main.full{width:100%}
+.splash{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:radial-gradient(circle at 50% 40%,#1d3a3f,#0d141a 70%);cursor:pointer}
+.splash-logo{width:120px;height:120px;border-radius:26px;box-shadow:0 10px 30px #00000080;animation:sp-in .9s ease-out both}
+.splash-name{font-family:var(--n);font-size:34px;font-weight:700;letter-spacing:.12em;color:#e8eef2;animation:sp-in 1s .15s ease-out both}
+@keyframes sp-in{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
+.title-screen{width:100%;height:100%;display:flex;align-items:center;justify-content:space-around;gap:24px;padding:0 48px;box-sizing:border-box;background:radial-gradient(circle at 20% 30%,#1d3a3f,#0d141a 72%)}
+.title-brand{display:flex;align-items:center;gap:16px}
+.title-menu{display:flex;flex-direction:column;gap:10px;width:300px}
+.title-btn{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;border:1px solid #34444f;background:linear-gradient(180deg,#202d37,#1b252f);color:#fff;text-align:left;font-size:15px}
+.title-btn>span:nth-child(2){flex:1;display:flex;flex-direction:column;gap:2px}
+.title-btn .ti{width:38px;height:38px;border-radius:10px;background:#1d383c;color:var(--bar);display:flex;align-items:center;justify-content:center}
+.title-btn:active{transform:scale(.98)}
+.team-logo{flex:none;border-radius:14px;background:#293944;border:1px solid #34444f;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.team-logo img{width:100%;height:100%;object-fit:contain}
+/* 홈 대시보드 */
+.dash{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;overflow-y:auto;padding-right:2px}
+.dash-head{flex:none;display:flex;align-items:center;gap:10px;padding:8px 10px}
+.dash-tile{flex:none;display:flex;flex-direction:column;align-items:flex-start;padding:3px 10px;border-radius:8px;background:#151e26;border:1px solid #2a3843;min-width:62px}
+.dash-tile b{font-size:20px;line-height:1.1;display:flex;gap:4px}
+.dash-kpis{flex:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.dash-kpi{padding:5px 8px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.dash-kpi b{font-size:19px;line-height:1.1}
+.dash-kpi .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-row{flex:none;display:flex;gap:6px;align-items:stretch}
+.dash-panel{min-width:0;padding:7px 9px;display:flex;flex-direction:column;gap:5px;font-size:11px}
+.dash-h{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.dash-h b{font-size:12px;white-space:nowrap}
+.dash-h .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-chips{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.dash-chip{border-radius:5px;padding:2px 0;display:flex;flex-direction:column;align-items:center;font-size:10px;line-height:1.15}
+.dash-chip b{font-size:12px}
+.dash-t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:11px}
+.dash-t th,.dash-t td{border-bottom:1px solid #2a3843;padding:4px 3px}
+.dash-t thead th{color:var(--dim);font-weight:500;font-size:10px}
+.dash-t tbody tr:last-child th,.dash-t tbody tr:last-child td{border-bottom:none}
+.dash-t tbody tr:active{background:#1d383c}
+.dash-leads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.dash-lead{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:8px;border:1px solid #2a3843;background:#151e26;color:#fff;text-align:left;min-width:0}
+.dash-av{flex:none;width:28px;height:28px;border-radius:50%;background:#293944;color:var(--dim);display:flex;align-items:center;justify-content:center;font:700 11px var(--n);overflow:hidden}
+.dash-av img{width:100%;height:100%;object-fit:cover}
+.dash-bar{position:relative;height:6px;border-radius:3px;background:#293944;margin-top:2px}
+.dash-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#84b7bd}
+.dash-bar em{position:absolute;top:-3px;width:2px;height:12px;background:#d4bd8d}
+.dash-exp{padding:4px 6px;border-radius:7px;background:#151e26;border:1px solid #2a3843;display:flex;flex-direction:column;gap:1px}

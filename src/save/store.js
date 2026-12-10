@@ -52,7 +52,7 @@ export const photosDB = {
 };
 
 // 사진은 긴 변 480px로 줄여 JPEG로 저장
-export function shrinkImage(file, max = 480) {
+export function shrinkImage(file, max = 480, type = 'image/jpeg') {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -61,7 +61,7 @@ export function shrinkImage(file, max = 480) {
       const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.85));
+      resolve(c.toDataURL(type, 0.85));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('이미지를 읽을 수 없음')); };
     img.src = url;

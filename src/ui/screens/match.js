@@ -1,6 +1,7 @@
 // 경기 — 계산(워커) → 2D 중계(기록된 프레임 재생) → 리포트
 import { topbar, tacMenuSheet } from '../../app.js';
-import { esc, I } from '../dom.js';
+import { esc, I, posBadge } from '../dom.js';
+import { lineOfPos } from '../../data/attributes.js';
 import { playMatch } from '../../match/match.js';
 import { createReplay, clockAt, attachScrub } from '../../replay/renderer.js';
 import { teamStats, playerStats } from '../../analysis/stats.js';
@@ -96,7 +97,7 @@ export function render(app) {
     <div class="card match-feed">${scoreboard}<div class="board-heading"><b>경기 개요</b></div><div class="scroll" id="overview">${overviewHTML(log,f)}</div></div>
     <div class="seg">${SPEEDS.map(s => `<button class="${(ui.speed || 16) === s ? 'on' : ''}" data-a="speed" data-s="${s}">${s}×</button>`).join('')}</div>
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
-    <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>전술·지시</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
+    <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>교체·전술</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
     ${app.live && app.live.shouts.length ? `<span class="lbl ell yel">지시: ${app.live.shouts.map(k => SHOUTS[k].label).join(' · ')}</span>` : ''}</div>`;
   return topbar(app, '경기', '실시간 경기 분석') + `<div class="match-workspace"><div class="match-grid"><section class="card match-pitch" style="position:relative"><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas>${ui.waitStart && ui.matchPhase === 'live' ? `<div class="start-ov" id="startOv"><button class="btn gold" data-a="startPlay" style="height:40px;padding:0 28px;font-size:15px">${I.play}경기 시작</button><span class="lbl">오른쪽에서 배속을 고른 뒤 시작</span></div>` : ''}</section>${right}</div>${scrubBar(log,f,'m')}</div>`+livePanel(app)+tacMenuSheet(app);
 }
@@ -163,9 +164,38 @@ function livePanel(app) {
   const shouts = Object.entries(SHOUTS).map(([k, v]) => `<button class="btn sm ${app.live.shouts.includes(k) ? 'pri' : ''}" data-a="shout" data-k="${k}">${v.label}</button>`).join('');
   const right = `<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="lbl">사이드라인 지시 · 여러 개 가능</span><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px">${shouts}</div></div>`;
   const clock = fmtClock(log, replay ? replay.frame : (app.ui.liveFrame || 0));
+  const tabs = `<div class="seg" style="width:220px">${[['sub', '선수 교체'], ['tac', '전술·지시']].map(([k, l]) => `<button class="${(app.ui.liveTab || 'sub') === k ? 'on' : ''}" data-a="liveTab" data-t="${k}">${l}</button>`).join('')}</div>`;
+  const bodyHTML = (app.ui.liveTab || 'sub') === 'sub' ? subPanel(app) : `<div style="display:grid;grid-template-columns:180px minmax(0,1fr) 210px;gap:12px">${left}${mid}${right}</div>`;
   return `<div class="sheet-bg" data-a="closeLive"><div class="sheet" data-a="noop"><div class="grab"></div>
-    <h2>${clock} 전술 변경·지시 <span class="lbl">적용하면 이 시점부터 다시 계산함 · 지금까지의 경기는 그대로</span><span style="flex:1"></span><button class="btn sm" data-a="closeLive">취소</button><button class="btn sm gold" data-a="applyLive">적용</button></h2>
-    <div style="display:grid;grid-template-columns:180px minmax(0,1fr) 210px;gap:12px">${left}${mid}${right}</div></div></div>`;
+    <h2>${clock} 경기 운영 ${tabs} <span class="lbl">적용하면 이 시점부터 다시 계산함 · 지금까지의 경기는 그대로</span><span style="flex:1"></span><button class="btn sm" data-a="closeLive">취소</button><button class="btn sm gold" data-a="applyLive">적용</button></h2>
+    ${bodyHTML}</div></div>`;
+}
+
+// ── 선수 교체: 피치 위 선수와 벤치 선수를 순서 상관없이 연달아 누르면 교체(최대 5명, 3번) ──
+function subState(app) {
+  const log = app.matchLog, now = (replay ? replay.frame : (app.ui.liveFrame || 0)) * log.frameEvery;
+  const done = (log.subs || []).filter(s => s.team === 0 && s.tick <= now);
+  const outIds = new Set(done.map(s => log.roster[s.out]?.id));
+  const startL = app.ui.liveDraft?.tactic.lineup || app.live.tactic.lineup, curL = app.live.tactic.lineup;
+  const pending = curL.filter(id => !startL.includes(id)).length;
+  return { now, done, outIds, pending, used: done.length + pending, windows: new Set(done.map(s => s.tick)).size + (pending ? 1 : 0), startL };
+}
+function staminaNow(app, id) {
+  const log = app.matchLog, st = subState(app), hist = log.conditionHistory || [];
+  const slot = log.roster.findIndex(r => r.id === id && r.team === 0); if (slot < 0) return null;
+  const sl = log.roster[slot].sub ? log.roster[slot].slotE : slot;
+  const rec = [...hist].reverse().find(h => h.minute * 60 <= (st.now / 10) * (log.timeScale || 1));
+  return rec ? Math.round(rec.values[sl]) : 100;
+}
+function subPanel(app) {
+  const o = app.state.our, byId = Object.fromEntries(o.players.map(p => [p.id, p])), st = subState(app), L = app.live.tactic.lineup, pick = app.ui.subPick;
+  const onRows = L.map((id, slot) => { const p = byId[id]; if (!p) return ''; const fresh = !st.startL.includes(id), stam = staminaNow(app, id);
+    return `<button class="sub-row ${pick?.id === id ? 'pick' : ''} ${fresh ? 'fresh' : ''}" data-a="subTap" data-side="on" data-id="${id}">${posBadge(p.pos, lineOfPos(p.pos))}<span class="num dim">${p.number}</span><span class="ell">${esc(p.name || p.lastName + p.firstName)}</span><span class="num" style="color:${stam != null && stam < 50 ? 'var(--bad)' : stam != null && stam < 70 ? 'var(--yel)' : 'var(--ok)'}">${fresh ? '교체 투입' : stam == null ? '' : '체력 ' + stam + '%'}</span></button>`; }).join('');
+  const bench = o.players.filter(p => !L.includes(p.id));
+  const benchRows = bench.map(p => { const out = st.outIds.has(p.id) || (st.startL.includes(p.id) && !L.includes(p.id));
+    return `<button class="sub-row ${pick?.id === p.id ? 'pick' : ''}" data-a="subTap" data-side="bench" data-id="${p.id}" ${out ? 'disabled' : ''}>${posBadge(p.pos, lineOfPos(p.pos))}<span class="num dim">${p.number}</span><span class="ell">${esc(p.name || p.lastName + p.firstName)}</span><span class="lbl">${st.outIds.has(p.id) ? '교체되어 나감' : out ? '나갈 예정' : ''}</span></button>`; }).join('');
+  return `<div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><span class="lbl">교체 <b class="num" style="color:#fff">${st.used}</b> / 5명 · 기회 <b class="num" style="color:#fff">${st.windows}</b> / 3번 · 두 선수를 연달아 누르면 바뀜 · '적용'을 누르면 이 시점부터 다시 계산</span>${st.pending ? `<button class="btn sm" data-a="subUndo">교체 되돌리기</button>` : ''}</div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px"><div><span class="lbl">경기 중인 11명</span><div class="scroll" style="max-height:190px">${onRows}</div></div><div><span class="lbl">벤치 ${bench.length}명</span><div class="scroll" style="max-height:190px">${benchRows}</div></div></div>`;
 }
 
 async function storeResult(app, log, reuseId = null) {
@@ -220,6 +250,17 @@ export const actions = {
     if (ds.k2 === 'formation') app.live.tactic = changeFormation(app.matchSetup.home.team, app.live.tactic, ds.value);
     else app.live.tactic[ds.k2] = ds.value;
     app.render();
+  },
+  liveTab(app, ds) { app.ui.liveTab = ds.t; app.render(); },
+  subUndo(app) { app.live.tactic.lineup = [...subState(app).startL]; app.ui.subPick = null; app.render(); },
+  subTap(app, ds) {
+    const pick = app.ui.subPick, L = app.live.tactic.lineup;
+    if (!pick || pick.side === ds.side) { app.ui.subPick = pick?.id === ds.id ? null : { side: ds.side, id: ds.id }; return app.render(); }
+    const onId = ds.side === 'on' ? ds.id : pick.id, benchId = ds.side === 'bench' ? ds.id : pick.id, st = subState(app);
+    const wasIn = !st.startL.includes(onId);   // 방금 넣은 선수를 다시 바꾸는 경우는 교체 수가 늘지 않음
+    if (!wasIn && st.used >= 5) { app.ui.subPick = null; app.toast('교체는 최대 5명까지'); return app.render(); }
+    if (!wasIn && !st.pending && st.windows >= 3) { app.ui.subPick = null; app.toast('교체 기회 3번을 모두 썼음'); return app.render(); }
+    L[L.indexOf(onId)] = benchId; app.ui.subPick = null; app.render();
   },
   liveTeam(app, ds) { app.live.tactic.team[ds.k2] = isNaN(+ds.v) ? ds.v : +ds.v; app.render(); },
   shout(app, ds) {

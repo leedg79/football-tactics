@@ -47,6 +47,9 @@ export function createReplay(canvas, log, opts = {}) {
   let frame = opts.start ?? 0, speed = opts.speed ?? 1, playing = false, raf = 0, last = 0;
   const fps = 10 / log.frameEvery;          // 5 프레임/초
   const roster = log.roster;
+  // 교체: 슬롯별로 시점에 맞는 선수(번호·포지션)를 그림
+  const subsBySlot = {}; for (const sb of log.subs || []) (subsBySlot[sb.slotE] ||= []).push(sb);
+  const rosterAt = (i, tk) => { let r = roster[i]; for (const sb of subsBySlot[i] || []) if (sb.tick <= tk) r = roster[sb.in]; return r; };
   const kits = log.teams.map(t => ({ fill: t.kit || '#e6e9e8', text: t.kitText || '#202a31' }));
   if (kits[0].fill.toLowerCase() === kits[1].fill.toLowerCase()) kits[1] = { fill: '#dc8784', text: '#321f22' };
   let flash = null;
@@ -83,7 +86,7 @@ export function createReplay(canvas, log, opts = {}) {
     const order = [...Array(22).keys()]; const own = F[o0 + 47]; if (own >= 0) { order.splice(order.indexOf(own), 1); order.push(own); }
     for (const i of order) {
       const x = lerp(F[o0 + i * 2], F[o1 + i * 2], t) / 10, y = lerp(F[o0 + i * 2 + 1], F[o1 + i * 2 + 1], t) / 10;
-      const r = roster[i], gk = r.pos === 'GK', c = (gk ? GKK : KIT)[r.team];
+      const r = rosterAt(i, f0 * log.frameEvery), gk = r.pos === 'GK', c = (gk ? GKK : KIT)[r.team];
       // 몸 방향: 움직이면 진행 방향, 서 있으면 공 쪽 (부드럽게 돌림)
       let dx = (F[on + i * 2] - F[op + i * 2]) / 10, dy = (F[on + i * 2 + 1] - F[op + i * 2 + 1]) / 10;
       if (Math.hypot(dx, dy) < 0.6) { dx = bxNow - x; dy = byNow - y; }

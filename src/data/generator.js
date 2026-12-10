@@ -19,8 +19,9 @@ const STYLE_BOOST = {
   none: {},
 };
 
-// 18명 구성 (주 포지션)
-const SQUAD_POS = ['GK','GK','DCL','DCR','DC','DC','DL','DR','DMC','DMC','MCL','MCR','MC','AML','AMR','AMC','STC','STC'];
+// 25명 구성 (주 포지션) — 앞 18명은 예전 구성 그대로, 뒤 7명 추가
+const SQUAD_POS = ['GK','GK','DCL','DCR','DC','DC','DL','DR','DMC','DMC','MCL','MCR','MC','AML','AMR','AMC','STC','STC','GK','DC','DL','DR','MC','AMR','STC'];
+export const SQUAD_SIZE = SQUAD_POS.length;
 
 const KO_LAST = ['김','이','박','최','정','강','조','윤','장','임','한','오','서','신','권','황','안','송','류','홍','전','고','문','양','손','배','백','허','남','심'];
 const KO_FIRST = ['민준','서준','도윤','예준','시우','하준','주원','지호','지후','준우','현우','도현','건우','우진','선우','서진','민재','현준','연우','유준','정우','승우','승현','시윤','준혁','은찬','태오','하람','지훈','재윤','유찬','도경','태민','수호','이안','로운','한결','시후','윤호','재민'];
@@ -101,7 +102,7 @@ export function fullName(p) {
   return p.foreign ? `${p.firstName} ${p.lastName}` : `${p.lastName}${p.firstName}`;
 }
 
-const NUMS = { GK: [1, 31], DCL: [4], DCR: [5], DC: [15, 23], DL: [3], DR: [2], DMC: [6, 16], MCL: [8], MCR: [14], MC: [18], AML: [7], AMR: [11], AMC: [10], STC: [9, 19] };
+const NUMS = { GK: [1, 31, 13], DCL: [4], DCR: [5], DC: [15, 23, 25], DL: [3, 12], DR: [2, 22], DMC: [6, 16], MCL: [8], MCR: [14], MC: [18, 20], AML: [7], AMR: [11, 17], AMC: [10], STC: [9, 19, 21] };
 
 export function makeTeam({ name, short, seed = 1, ovr = 75, attrScale = 100, line = 'bal', style = 'none', foreignRate = 0, kit = '#f4f1ff', kitText = '#1b1533' }) {
   const rng = makeRng(seed);
@@ -121,6 +122,27 @@ export function makeTeam({ name, short, seed = 1, ovr = 75, attrScale = 100, lin
     players,
     tactic: null,
   };
+}
+
+// 예전 18명 선수단을 25명으로 채움 — 모자란 포지션만 새로 만듦(번호는 비어 있는 번호)
+export function fillSquad(team, seed = 1) {
+  if (team.players.length >= SQUAD_POS.length) return 0;
+  const rng = makeRng(seed);
+  const have = {}; for (const p of team.players) have[p.pos] = (have[p.pos] || 0) + 1;
+  const need = {}; for (const pos of SQUAD_POS) need[pos] = (need[pos] || 0) + 1;
+  const usedNum = new Set(team.players.map(p => p.number));
+  const avg = team.players.reduce((v, p) => v + (p.ovr ?? 0), 0) / team.players.length;
+  const target = (team.ovr ?? 75) - 3;
+  void avg;
+  let added = 0;
+  for (const pos of Object.keys(need)) {
+    for (let k = have[pos] || 0; k < need[pos] && team.players.length < SQUAD_POS.length; k++) {
+      let number = (NUMS[pos] || []).find(n => !usedNum.has(n)); for (let n = 12; !number; n++) if (!usedNum.has(n)) number = n;
+      usedNum.add(number);
+      team.players.push(makePlayer(rng, { pos, target: target + rng.normal() * 2.5, number })); added++;
+    }
+  }
+  return added;
 }
 
 // 거울 팀 — 같은 선수 구성 복제

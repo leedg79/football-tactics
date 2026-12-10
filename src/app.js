@@ -1,6 +1,6 @@
 // 앱 셸 — 상태, 화면 전환, 저장
 import { migratePlayer } from './data/attributes.js';
-import { makeTeam, mirrorTeam } from './data/generator.js';
+import { makeTeam, mirrorTeam, fillSquad } from './data/generator.js';
 import { makeTactic, fillDuties, autoLineup } from './tactics/resolve.js';
 import { aiTactic } from './ai/manager.js';
 import { loadState, saveState } from './save/store.js';
@@ -128,6 +128,8 @@ export function boot() {
     app.state.attrScale=100; app.save();
   }
   if (!app.state.opp?.tactic) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
+  if (fillSquad(app.state.our, Date.now() % 1e6)) { app.save(); }   // 선수단 25명으로 확대
+  if (app.state.opp && !app.state.oppCfg.mirror && app.state.opp.players.length < 25) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
   for (const p of app.state.our.players) p.condition = 100;   // 싱글 모드: 컨디션은 항상 100%
   photosDB.get('__teamLogo__').then(v => { app.teamLogo = v || null; if (v && app.root.querySelector('.team-logo')) app.render(); }).catch(() => {});
   scaleStage();

@@ -134,6 +134,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   // 새 위협(교차·침투해 들어온 다른 선수)을 알아채기까지(틱)
   const recogLag = e => Math.round((1 + 14 * (1 - (0.4 * e.n.anticipation + 0.35 * e.n.decisions + 0.25 * e.n.positioning)) + rng.next() * 2) * boxK(e));
   const roster = [];
+  const nameOf = pl => pl.name || (pl.foreign ? `${pl.firstName[0]}. ${pl.lastName}` : `${pl.lastName}${pl.firstName}`);
 
   // ── 선수 준비 ──
   sides.forEach((side, ti) => {
@@ -163,10 +164,13 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       };
       e.scanEvery = Math.round(34 - 22 * n.vision - 6 * n.decisions);   // 고개 돌려 둘러보는 간격(틱)
       refresh(e); E.push(e);
-      roster.push({ idx: e.idx, team: ti, id: pl.id, name: pl.name || (pl.foreign ? `${pl.firstName[0]}. ${pl.lastName}` : `${pl.lastName}${pl.firstName}`), number: pl.number, pos, role: side.tactic.roles[slot], vmax: +e.vmax.toFixed(2) });
+      roster.push({ idx: e.idx, team: ti, id: pl.id, name: nameOf(pl), number: pl.number, pos, role: side.tactic.roles[slot], vmax: +e.vmax.toFixed(2) });
     });
   });
   const squads = [E.filter(e => e.ti === 0), E.filter(e => e.ti === 1)];
+  // ── 교체: 슬롯(E 번호)은 그대로 두고 그 자리의 선수만 바뀜. 기록(roster)에는 새 번호로 추가 ──
+  const curR = E.map(e => e.idx), subsUsed = [0, 0], subWindows = [0, 0], subbedOut = [new Set(), new Set()], subLog = [], distOut = {}, stamOut = {};
+  const MAX_SUBS = 5, MAX_WINDOWS = 3;
   const teamOf = ti => squads[ti];
   for (const t of T) t.minDef = Math.min(...E.filter(e => e.ti === t.ti && !e.isGk).map(e => e.home.def.x));
 
@@ -2458,13 +2462,18 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     const side = sides[ti];
     const byId = Object.fromEntries(side.team.players.map(p => [p.id, p]));
     const onField = new Set(teamOf(ti).map(e => e.id));
-    const lineup = tactic.lineup.filter(id => onField.has(id));
-    if (lineup.length !== 11 || new Set(lineup).size !== 11 || tactic.lineup.length !== 11) return false;          // 교체는 아직 지원하지 않음
+    const lineup = tactic.lineup;
+    if (lineup.length !== 11 || new Set(lineup).size !== 11 || !lineup.every(id => byId[id])) return false;
+    const incoming = lineup.filter(id => !onField.has(id)), outgoing = teamOf(ti).filter(e => !lineup.includes(e.id));
+    if (incoming.length !== outgoing.length) return false;
+    if (incoming.length && (subsUsed[ti] + incoming.length > MAX_SUBS || subWindows[ti] >= MAX_WINDOWS || incoming.some(id => subbedOut[ti].has(id)))) return false;   // 최대 5명, 3번, 나간 선수는 다시 못 들어옴
     const players = lineup.map(id => byId[id]);
     const pp = phasePositions(tactic, players);
     if (pp.slots.filter(p => p.pos === 'GK').length !== 1) return false;
+    if (incoming.length) { subsUsed[ti] += incoming.length; subWindows[ti]++; }
     lineup.forEach((id, slot) => {
-      const e = teamOf(ti).find(q => q.id === id);
+      let e = teamOf(ti).find(q => q.id === id);
+      if (!e) { e = outgoing.shift(); doSub(ti, e, byId[id], pp.slots[slot].pos); }
       e.slot = slot; e.pos = pp.slots[slot].pos; e.eff = pp.eff[slot]; e.home = pp.pos[slot]; e.spot = null; e.intent = null;
       e.isGk = e.pos === 'GK';
       e.roleName = ROLES[tactic.roles[slot]]?.name || '';
@@ -2481,13 +2490,44 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       e.vmax = (15 + 21*e.baseN.pace)/3.6; e.acc = 3.2 + 3.3 * e.baseN.acceleration;
       e.scanEvery = Math.round(34 - 22 * e.n.vision - 6 * e.n.decisions);
       e.wall = null; e.relay = null; e.rot = null; e.runUntil = 0;
-      roster[e.idx].vmax = +e.vmax.toFixed(2);
-      roster[e.idx].pos = e.pos; roster[e.idx].role = tactic.roles[slot];
+      roster[curR[e.idx]].vmax = +e.vmax.toFixed(2);
+      roster[curR[e.idx]].pos = e.pos; roster[curR[e.idx]].role = tactic.roles[slot];
     });
     side.tactic = tactic;
     T[ti].attackPlan=null; T[ti].baseInst = tactic.team; T[ti].inst = applyShouts(tactic.team, T[ti].shoutKeys);
     T[ti].minDef = Math.min(...teamOf(ti).filter(e => !e.isGk).map(e => e.home.def.x));
     return true;
+  }
+  function doSub(ti, e, pl, pos) {
+    const outR = curR[e.idx], ri = roster.length;
+    distOut[outR] = Math.round(e.dist); stamOut[outR] = Math.round(e.stam); subbedOut[ti].add(e.id);
+    roster.push({ idx: ri, team: ti, id: pl.id, name: nameOf(pl), number: pl.number, pos, role: '', vmax: 0, sub: true, slotE: e.idx, fromTick: tick });
+    roster[outR].toTick = tick;
+    subLog.push({ tick, team: ti, slotE: e.idx, out: outR, in: ri });
+    ev('sub', { team: ti, slotE: e.idx, out: outR, in: ri, c2: Math.round(clock()) });
+    curR[e.idx] = ri;
+    const mor = teamOf(ti).reduce((v, m) => v + (m.mor ?? 1), 0) / 11;
+    Object.assign(e, { id: pl.id, stam: 100 * (pl.condition ?? 100) / 100, dist: 0, mor, cool: 0, stun: 0, noTouch: 0, action: null, dribT: null, dribbleRun: null, mist: 0, press: false, intent: null, spot: null, relay: null, rot: null, runUntil: 0, jumpUntil: 0, blockUntil: 0, engageUntil: 0, transUntil: 0, recoverUntil: 0 });
+  }
+  // AI 감독 교체: 58분 이후 10분마다, 지친 필드 선수를 같은 포지션에 잘 맞는 벤치 선수로(최대 5명·3번)
+  function aiSubs(ti) {
+    if (subsUsed[ti] >= MAX_SUBS || subWindows[ti] >= MAX_WINDOWS || B.dead) return;
+    const side = sides[ti], onField = new Set(teamOf(ti).map(e => e.id));
+    const bench = side.team.players.filter(p => !onField.has(p.id) && !subbedOut[ti].has(p.id));
+    if (!bench.length) return;
+    const behind = score[ti] < score[1 - ti];
+    const tired = teamOf(ti).filter(e => !e.isGk && (e.stam < 58 || (behind && e.roleGroup !== 'CB' && e.stam < 70))).sort((a, b) => a.stam - b.stam).slice(0, Math.min(2, MAX_SUBS - subsUsed[ti]));
+    if (!tired.length) return;
+    const lineup = [...side.tactic.lineup], used = new Set();
+    const avg = pl => ATTR_KEYS.reduce((v, k) => v + (pl.attrs[k] ?? 50), 0) / ATTR_KEYS.length;
+    for (const e of tired) {
+      const cand = bench.filter(p => !used.has(p.id)).map(p => ({ p, sc: profAt(p, e.pos) * 3 + avg(p) })).sort((a, b) => b.sc - a.sc)[0];
+      if (!cand || profAt(cand.p, e.pos) < 8) continue;
+      used.add(cand.p.id); lineup[lineup.indexOf(e.id)] = cand.p.id;
+    }
+    if (!used.size) return;
+    const t = { ...side.tactic, lineup };
+    if (applyTactic(ti, t)) ev('tactic', { team: ti, formation: t.formation, name: t.name, subs: used.size });
   }
   function applyShoutList(ti, keys) {
     T[ti].shoutKeys = keys; T[ti].inst = applyShouts(T[ti].baseInst, keys); T[ti].shout = shoutMods(keys);
@@ -2519,6 +2559,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         kickoff(1);
       } else break;
     }
+    if (tick % 300 === 0 && clock() >= 60 * 60 && Math.floor(clock() / 600) !== (T[1].lastSubCheck ?? -1)) { T[1].lastSubCheck = Math.floor(clock() / 600); aiSubs(1); }
     if(tick%50===0){for(const ti of [0,1]){losingT[ti]=score[ti]<score[1-ti];for(const m of teamOf(ti))m.mor=(m.mor??1)+(1-(m.mor??1))*0.05*(5*TS/60);if(losingT[ti])moraleTeam(ti,-(clock()>75*60?0.008:0.004)*(5*TS/60),true);}
       for(const e of E)refresh(e);
       if(tick%600===0)moraleTrace.push([Math.round(clock()/60),...[0,1].map(ti=>+(teamOf(ti).reduce((v,m)=>v+(m.mor??1),0)/teamOf(ti).length).toFixed(3))]);for(const t of T)t.lossE=(t.lossE||0)*0.992;}   // 압박 체감은 1분에 약 10%씩 줄어듦   // 체력 반영 능력치는 5초마다(속도 최적화)
@@ -2553,6 +2594,14 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   }
   closePendingPass('end');for(const e of E)if(e.dribbleRun)endDribble(e,'end');
   ev('end', { score: [...score] });
+  if (subLog.length) {   // 교체가 있었으면 이벤트의 선수 번호(슬롯)를 그 시점의 기록 번호로 바꿈
+    const cur = E.map(e => e.idx), KEYS = ['p', 'r', 'a', 'v', 's'];
+    for (const v of events) {
+      if (v.type === 'sub') { cur[v.slotE] = v.in; continue; }
+      for (const k of KEYS) if (typeof v[k] === 'number' && v[k] >= 0 && v[k] < 22) v[k] = cur[v[k]];
+    }
+  }
+  const finalOf = (arr, i) => { if (i in arr) return arr[i]; const sl = curR.indexOf(i); return sl >= 0 ? null : 0; };
 
   return {
     v: ENGINE_VERSION,
@@ -2568,8 +2617,8 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     frames: buf ? buf.slice(0, nFrames * FRAME_STRIDE) : null,
     events,
     decisionStats, offBall, moraleTrace, timeScale: TS,
-    distance: E.map(e => Math.round(e.dist)),
-    stamina: E.map(e => Math.round(e.stam)), conditionHistory, effectiveAttrs:E.map(e=>Object.fromEntries(ATTR_KEYS.map(k=>[k,+(e.n[k]*100).toFixed(2)]))),
+    distance: roster.map((r, i) => finalOf(distOut, i) ?? Math.round(E[curR.indexOf(i)].dist)),
+    stamina: roster.map((r, i) => finalOf(stamOut, i) ?? Math.round(E[curR.indexOf(i)].stam)), subs: subLog, conditionHistory, effectiveAttrs:E.map(e=>Object.fromEntries(ATTR_KEYS.map(k=>[k,+(e.n[k]*100).toFixed(2)]))),
     tacticsSnapshot: tacticsAtStart,
     changes: changes.map(c => ({ tick: c.tick, team: c.team, formation: c.tactic?.formation, shouts: c.shouts })),
     attrsSnapshot: sides.map(s => Object.fromEntries(s.tactic.lineup.map(id => [id, { ...s.team.players.find(p => p.id === id).attrs }]))),

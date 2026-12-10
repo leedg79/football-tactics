@@ -58,7 +58,7 @@ export function teamStats(log) {
     }
   }
   for (const s of S) s.passAcc = s.passes ? Math.round(s.passOk / s.passes * 100) : 0;
-  log.distance.forEach((d, i) => { S[i < 11 ? 0 : 1].distance += d / 1000; });
+  log.distance.forEach((d, i) => { S[log.roster[i]?.team ?? (i < 11 ? 0 : 1)].distance += (d || 0) / 1000; });
   for (const s of S) s.distance = +s.distance.toFixed(1);
   return S;
 }
@@ -238,10 +238,16 @@ export function passArrows(log, ti, { filter = 'box', result = 'all', player = n
 }
 
 // 부드러운 히트맵 — 촘촘한 격자 + 가우시안 비슷한 흐림
+// 기록 번호 → 화면 슬롯과 뛴 구간(틱). 교체로 들어온 선수는 slotE부터, 나간 선수는 toTick까지
+export function slotSpan(log, ridx) {
+  const r = log.roster[ridx]; if (!r) return { slot: ridx, from: 0, to: Infinity };
+  return { slot: r.sub ? r.slotE : ridx, from: r.fromTick ?? 0, to: r.toTick ?? Infinity };
+}
 export function smoothHeat(log, who, mode = 'all', gx = 84, gy = 54) {
   const g = new Float32Array(gx * gy);
   if (!log.frames) return { g, gx, gy, max: 0 };
-  const idxs = typeof who === 'number' ? [who] : (who === 'team0' ? [...Array(11).keys()] : [...Array(11).keys()].map(i => i + 11));
+  const span = typeof who === 'number' ? slotSpan(log, who) : null;
+  const idxs = span ? [span.slot] : (who === 'team0' ? [...Array(11).keys()] : [...Array(11).keys()].map(i => i + 11));
   const ti = idxs[0] < 11 ? 0 : 1;
   // 공격·수비 구분: 공을 뺏긴 뒤 3초는 공격 동작의 연장으로 봄. 그 사이라도 수비 동작(태클·가로채기·파울·블록·걷어내기 또는 공 4m 안 접근)을 시작한 선수는 그때부터 수비
   const DEF_EV = new Set(['tackle', 'intercept', 'foul', 'block', 'clear', 'smother']);
@@ -252,6 +258,7 @@ export function smoothHeat(log, who, mode = 'all', gx = 84, gy = 54) {
     const o = f * log.frameStride, ow = log.frames[o + 47];
     if (ow >= 0) { const nt = ow < 11 ? 0 : 1; if (nt !== last && nt !== ti) { lossF = f; started = new Set(); } last = nt; }
     const bx = log.frames[o + 44] / 10, by = log.frames[o + 45] / 10, tk = f * log.frameEvery;
+    if (span && (tk < span.from || tk >= span.to)) continue;
     for (const i of idxs) {
       let ph = last === ti ? 'att' : 'def';
       if (ph === 'def' && f - lossF <= grace && !started.has(i)) {

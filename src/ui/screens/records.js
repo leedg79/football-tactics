@@ -8,6 +8,7 @@ import { createReplay, attachScrub } from '../../replay/renderer.js';
 import { fmtClock, scrubBar } from './match.js';
 import { tacticMetrics } from '../../tactics/resolve.js';
 import { ROLES } from '../../data/roles.js';
+import { aggregate, rates, mergeNetworks } from '../../analysis/career.js';
 
 let rp = null;
 export function leave() { if (rp) { rp.destroy(); rp = null; } }
@@ -59,6 +60,45 @@ function list(app) {
       <span class="ell">vs ${esc(r.opp)} <span class="dim">· ${esc(r.oppFormation)}</span></span><span class="ell lbl">${esc(r.tactic || '')} · ${esc(r.formation)}</span><b class="num" style="font-size:14px">${r.score[0]} - ${r.score[1]}</b><span class="lbl num">xG ${r.xg[0].toFixed(2)}-${r.xg[1].toFixed(2)}</span></button>`;
   }).join('');
   return `<div class="card tbl"><div class="hd" style="grid-template-columns:${COLS}"><span></span><span>일시</span><span>상대</span><span>우리 전술</span><span>스코어</span><span>xG</span></div><div class="scroll" style="flex:1;min-height:0">${rows || '<div class="sep">아직 경기 기록이 없음 · 경기를 하면 여기에 쌓임</div>'}</div></div>`;
+}
+
+// ── 전술별 기록: 시작 포메이션별 통산 ──
+function tacticRecords(app) {
+  const hist = app.state.history || [];
+  const forms = [...new Set(hist.map(h => h.formation).filter(Boolean))];
+  if (!forms.length) return `<div class="card lbl" style="flex:1;display:flex;align-items:center;justify-content:center">아직 경기 기록이 없음</div>`;
+  const cur = forms.includes(app.ui.recTactic) ? app.ui.recTactic : forms[0];
+  const H = hist.filter(h => h.formation === cur), ag = aggregate(H), r = rates(ag), u = ag.us, ns = Math.max(1, ag.ns);
+  const assists = Object.values(ag.players).reduce((a, p) => a + (p.assists || 0), 0);
+  const tabs = `<div class="seg" style="flex:none;align-self:flex-start;min-width:${Math.min(4, forms.length) * 150}px">${forms.map(f => `<button class="${f === cur ? 'on' : ''}" data-a="setUi" data-k2="recTactic" data-v="${esc(f)}">${esc(f)} <span class="dim num">${hist.filter(h => h.formation === f).length}</span></button>`).join('')}</div>`;
+  const per = (v, d = 1) => (v / ns).toFixed(d);
+  const row = (l, a, b = '') => `<div style="display:flex;align-items:center;height:19px;border-bottom:1px solid var(--line);font-size:11px"><span class="lbl" style="flex:1">${l}</span><b class="num" style="width:84px;text-align:right;white-space:nowrap">${a}</b><span class="num dim" style="width:70px;text-align:right;white-space:nowrap">${b}</span></div>`;
+  const stats = `<div class="card" style="min-width:0;display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between"><b>${esc(cur)}</b><span class="lbl">경기당 · 합계</span></div><div class="scroll" style="flex:1;min-height:0">
+    ${row('경기 (승·무·패)', ag.n, `${ag.w}·${ag.d}·${ag.l}`)}${row('승률', Math.round(r.winRate * 100) + '%')}
+    ${row('득점 · 실점', r.gf.toFixed(2) + ' · ' + r.ga.toFixed(2), `${ag.gf} · ${ag.ga}`)}${row('도움', per(assists, 2), assists)}
+    ${row('xG · 상대 xG', r.xg.toFixed(2) + ' · ' + r.xga.toFixed(2), u.xg.toFixed(1))}${row('xA', r.xa.toFixed(2), u.xa.toFixed(1))}
+    ${row('점유율', Math.round(r.possession) + '%')}${row('패스 (성공률)', per(u.passes, 0), `${u.passes} · ${Math.round(r.passAcc * 100)}%`)}
+    ${row('짧은 패스 15m 미만', per(u.short, 0), u.short)}${row('중간 패스 15~30m', per(u.mid, 0), u.mid)}${row('긴 패스 30m 이상', per(u.long, 0), u.long)}
+    ${row('전진 패스', per(u.progPasses, 0), u.progPasses)}${row('박스 투입 패스', per(u.boxEntries), u.boxEntries)}
+    ${row('슈팅 박스 안', per(u.shotsIn), u.shotsIn)}${row('슈팅 박스 밖', per(u.shotsOut), u.shotsOut)}${row('유효 슈팅', per(u.onTarget), u.onTarget)}
+    ${row('크로스 (성공)', per(u.crosses), `${u.crosses} · ${u.crossOk}`)}${row('태클 (성공)', per(u.tackles), `${u.tackles} · ${u.tacklesWon}`)}
+    ${row('가로채기', per(u.interceptions), u.interceptions)}${row('드리블 (성공)', per(u.dribbles), `${u.dribbles} · ${u.dribblesOk}`)}
+    ${ag.ns < ag.n ? `<div class="lbl" style="margin-top:4px">세부 기록은 ${ag.ns}경기 기준(옛 경기는 기록 화면을 열면 채워짐)</div>` : ''}</div></div>`;
+  // 합친 패스 네트워크
+  const minN = app.ui.tnMin ?? 3, net = mergeNetworks(H.filter(h => h.dg?.network).map(h => h.dg.network), minN * Math.max(1, ag.ns) / 4 | 0 || 1);
+  const NW = 300, NH = 194, { s: lines, X, Y } = pitchLines(NW, NH, 4), maxT = Math.max(1, ...net.nodes.map(n => n.n)), maxL = Math.max(1, ...net.links.map(l => l.n));
+  const by = Object.fromEntries(net.nodes.map(n => [n.id, n])), top = [...net.nodes].sort((a, b) => b.n - a.n).slice(0, 11), shown = new Set(top.map(n => n.id));
+  let svg = `<svg width="${NW}" height="${NH}" aria-label="전술 패스 네트워크">${lines}`;
+  for (const l of [...net.links].sort((a, b) => a.n - b.n)) { if (!shown.has(l.a) || !shown.has(l.b)) continue; const a = by[l.a], b = by[l.b], k = l.n / maxL;
+    svg += `<line x1="${X(a.x).toFixed(1)}" y1="${Y(a.y).toFixed(1)}" x2="${X(b.x).toFixed(1)}" y2="${Y(b.y).toFixed(1)}" stroke="${TEAM_COL[0]}" stroke-opacity="${(0.25 + 0.6 * k).toFixed(2)}" stroke-width="${(1 + 6 * k).toFixed(1)}" stroke-linecap="round"/>`; }
+  for (const n of top) { const r = 6 + 4 * n.n / maxT;
+    svg += `<circle cx="${X(n.x)}" cy="${Y(n.y)}" r="${r}" fill="${KIT[0].fill}" stroke="${KIT[0].line}" stroke-width="1.6"/><text x="${X(n.x)}" y="${Y(n.y) + r + 9}" text-anchor="middle" font-size="8.5" fill="#fff" stroke="#00000099" stroke-width="2" paint-order="stroke">${esc(n.name)}</text>`; }
+  svg += '</svg>';
+  const netCard = `<div class="card" style="flex:none;width:${NW + 24}px"><div style="display:flex;justify-content:space-between;align-items:center"><b>합친 패스 네트워크</b><span class="lbl">볼 관여 상위 11명</span></div>${net.nodes.length ? svg : '<div class="lbl" style="height:194px;display:flex;align-items:center;justify-content:center">세부 기록이 없음</div>'}</div>`;
+  const ml = H.slice().reverse().map(h => { const res = h.score[0] > h.score[1] ? ['승', 'var(--ok)'] : h.score[0] < h.score[1] ? ['패', 'var(--bad)'] : ['무', 'var(--sub)'];
+    return `<button class="rw" style="grid-template-columns:22px minmax(0,1fr) 40px;height:26px" data-a="open" data-id="${h.id}"><span class="tag" style="background:${res[1]}22;color:${res[1]};font-weight:700">${res[0]}</span><span class="ell" style="font-size:11px">vs ${esc(h.opp)} <span class="dim">${new Date(h.at).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' })}</span></span><b class="num">${h.score[0]}-${h.score[1]}</b></button>`; }).join('');
+  const listCard = `<div class="card tbl" style="min-width:0;display:flex;flex-direction:column"><b style="padding:0 0 4px">경기 목록 <span class="lbl">눌러서 리포트</span></b><div class="scroll" style="flex:1;min-height:0">${ml}</div></div>`;
+  return `<div style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0">${tabs}<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,200px);gap:8px;flex:1;min-height:0">${stats}${netCard}${listCard}</div></div>`;
 }
 
 // ── 요약 ──
@@ -299,7 +339,11 @@ function checkView(app, log) {
 export function render(app) {
   const id = app.ui.recordId;
   const menuBtns = `<button class="btn sm" data-a="nav" data-to="title">${I.left}메뉴</button><button class="btn sm" data-a="nav" data-to="home">게임으로</button>`;
-  if (!id) return topbar(app, '기록', `${(app.state.history || []).length}경기`, menuBtns) + `<div class="content">${list(app)}</div>` + tacMenuSheet(app);
+  if (!id) {
+    const rv = app.ui.recView || 'list';
+    const vt = `<div class="seg" style="width:180px">${[['list', '경기 목록'], ['tactics', '전술별']].map(([k, l]) => `<button class="${rv === k ? 'on' : ''}" data-a="setUi" data-k2="recView" data-v="${k}">${l}</button>`).join('')}</div>`;
+    return topbar(app, '기록', `${(app.state.history || []).length}경기`, vt + menuBtns) + `<div class="content">${rv === 'tactics' ? tacticRecords(app) : list(app)}</div>` + tacMenuSheet(app);
+  }
   const rep = app.reportLog && app.reportLog.id === id ? app.reportLog : null;
   const tabs = `<div class="tabs">${TABS.map(([k, l]) => `<button data-a="rtab" data-t="${k}" class="${app.ui.reportTab === k ? 'on' : ''}"><span style="font-size:10px;white-space:nowrap">${l}</span></button>`).join('')}</div>`;
   const back = `<button class="btn sm" data-a="list">${I.left}목록</button>`;

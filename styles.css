@@ -305,3 +305,8 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline-color:var
 .dash-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#84b7bd}
 .dash-bar em{position:absolute;top:-3px;width:2px;height:12px;background:#d4bd8d}
 .dash-exp{padding:4px 6px;border-radius:7px;background:#151e26;border:1px solid #2a3843;display:flex;flex-direction:column;gap:1px}
+/* 경기 중 교체 */
+.sub-row{width:100%;display:grid;grid-template-columns:34px 22px minmax(0,1fr) auto;gap:6px;align-items:center;height:26px;padding:0 6px;border:0;border-bottom:1px solid var(--line);background:none;color:#fff;text-align:left;font-size:11px}
+.sub-row.pick{background:#1d383c;box-shadow:inset 2px 0 var(--bar)}
+.sub-row.fresh{background:#1d2c22}
+.sub-row:disabled{opacity:.45}

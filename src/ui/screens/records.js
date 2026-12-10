@@ -12,7 +12,9 @@ import { ROLES } from '../../data/roles.js';
 let rp = null;
 export function leave() { if (rp) { rp.destroy(); rp = null; } }
 const TABS = [['summary', '요약'], ['players', '선수'], ['network', '패스 네트워크'], ['passmap', '패스맵'], ['shots', '슈팅맵'], ['heatmap', '히트맵'], ['control', '공간 지배력'], ['replay', '리플레이'], ['check', '전술 검증']];
-const TEAM_COL = ['#527f87', '#ff5a5a'];
+const TEAM_COL = ['#3b82f6', '#f2f4f7'];   // 우리 팀 파랑, 상대 팀 흰색(유니폼 색)
+const KIT = [{ fill: '#2f6fe4', line: '#e5484d', num: '#ffd84a' }, { fill: '#f2f4f7', line: '#111418', num: '#111418' }];
+const GREY = '#8a94a3';
 const L = 105, W = 68;
 
 // ── 공통 ──
@@ -103,7 +105,7 @@ function network(app, log) {
   const ti = app.ui.nwTeam ?? 0, minN = app.ui.nwMin ?? 5;
   const net = passNetwork(log, ti, minN);
   const { s: lines, X, Y } = pitchLines(PW, PH);
-  const col = TEAM_COL[ti], maxL = Math.max(1, ...net.links.map(l => l.n));
+  const col = TEAM_COL[ti], maxL = 30;   // 30회를 가장 두껍게, 넘어도 같은 두께, 그 아래는 비례
   const by = Object.fromEntries(net.nodes.map(n => [n.idx, n]));
   let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스 네트워크">${lines}`;
   const rad = n => 9 + 5 * n.n / net.maxTouch;
@@ -113,21 +115,21 @@ function network(app, log) {
     const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy) || 1;
     if (d < rad(a) + rad(b) + 2) continue;
     x1 += dx / d * rad(a); y1 += dy / d * rad(a); x2 -= dx / d * rad(b); y2 -= dy / d * rad(b);
-    const wdt = 1 + 8 * l.n / maxL;
-    svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-opacity="${(0.3 + 0.6 * l.n / maxL).toFixed(2)}" stroke-width="${wdt.toFixed(1)}" stroke-linecap="round"><title>${esc(a.name)} ↔ ${esc(b.name)} ${l.n}회 (${esc(a.name)}→${esc(b.name)} ${l.ab}회, ${esc(b.name)}→${esc(a.name)} ${l.ba}회)</title></line>`;
+    const k = Math.min(1, l.n / maxL), wdt = 1 + 8 * k;
+    svg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-opacity="${(0.3 + 0.6 * k).toFixed(2)}" stroke-width="${wdt.toFixed(1)}" stroke-linecap="round"><title>${esc(a.name)} ↔ ${esc(b.name)} ${l.n}회 (${esc(a.name)}→${esc(b.name)} ${l.ab}회, ${esc(b.name)}→${esc(a.name)} ${l.ba}회)</title></line>`;
   }
   for (const n of net.nodes) {
     if (!n.n) continue;
     const k = n.n / net.maxTouch, r = 9 + 5 * k;
-    const fill = ti === 0 ? `rgba(59,130,246,${(0.25 + 0.75 * k).toFixed(2)})` : `rgba(255,90,90,${(0.25 + 0.75 * k).toFixed(2)})`;
-    svg += `<circle cx="${X(n.x)}" cy="${Y(n.y)}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="1.8"/><text x="${X(n.x)}" y="${Y(n.y) + 4}" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="700" font-size="12" fill="#fff" stroke="#00000080" stroke-width="2" paint-order="stroke">${n.number}</text>`;
+    const kit = KIT[ti];   // 선수 표시는 유니폼 색(크기 = 볼 관여)
+    svg += `<circle cx="${X(n.x)}" cy="${Y(n.y)}" r="${r}" fill="${kit.fill}" stroke="${kit.line}" stroke-width="2.2"/><text x="${X(n.x)}" y="${Y(n.y) + 4}" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="700" font-size="12" fill="${kit.num}">${n.number}</text>`;
     svg += `<text x="${X(n.x)}" y="${Y(n.y) + r + 11}" text-anchor="middle" font-family="Noto Sans KR,sans-serif" font-size="10" fill="#fff" stroke="#00000099" stroke-width="2.5" paint-order="stroke">${esc(n.name)}</text>`;
   }
   svg += '</svg>';
   const top = [...net.links].sort((a, b) => b.n - a.n).slice(0, 8).map(l => `<div style="display:flex;gap:6px;font-size:11px;height:18px;align-items:center"><span class="ell" style="flex:1">${esc(by[l.from].name)} ↔ ${esc(by[l.to].name)}</span><b class="num">${l.n}</b></div>`).join('');
   const side = `<div class="card" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px">${teamSeg(app, log, 'nwTeam')}
     <span class="lbl">최소 패스 횟수</span>${segOf(app, 'nwMin', [[3, '3회'], [5, '5회'], [8, '8회'], [12, '12회']], 5)}
-    <span class="lbl" style="line-height:1.4">원 = 평균 볼 관여 위치, 색이 진할수록 관여 많음 · 선 = 두 선수 사이 패스(양방향 합계), 굵을수록 많음</span>
+    <span class="lbl" style="line-height:1.4">원 = 평균 볼 관여 위치, 클수록 관여 많음 · 선 = 두 선수 사이 패스(양방향 합계), 굵을수록 많음</span>
     <div class="scroll" style="flex:1;min-height:0">${top || '<span class="lbl dim">조건에 맞는 연결 없음</span>'}</div></div>`;
   return pitchBox(svg + dirTag(ti === 0 ? '공격 방향 →' : '← 공격 방향')) + side;
 }
@@ -139,12 +141,12 @@ function passmap(app, log) {
   const player = app.ui.pmPlayer === '' || app.ui.pmPlayer == null ? null : +app.ui.pmPlayer;
   const arr = passArrows(log, ti, { filter, result, player, half });
   const { s: lines, X, Y } = pitchLines(PW, PH);
-  const okC = ti === 0 ? '#86aeb5' : '#d6a2aa';
+  const okC = TEAM_COL[ti];
   let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스맵"><defs>
     <marker id="pa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${okC}"/></marker>
-    <marker id="pf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9c6d8"/></marker></defs>${lines}`;
+    <marker id="pf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${GREY}"/></marker></defs>${lines}`;
   if (filter === 'final3') { const fx = ti === 0 ? X(70) : X(35); svg += `<line x1="${fx}" y1="${Y(0)}" x2="${fx}" y2="${Y(W)}" stroke="#c8bce9" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>`; }
-  for (const a of arr) svg += `<line x1="${X(a.x1).toFixed(1)}" y1="${Y(a.y1).toFixed(1)}" x2="${X(a.x2).toFixed(1)}" y2="${Y(a.y2).toFixed(1)}" stroke="${a.ok ? okC : '#b9c6d8'}" stroke-width="${a.ok ? 1.8 : 1.2}" ${a.ok ? '' : 'stroke-dasharray="3 3" opacity="0.7"'} marker-end="url(#${a.ok ? 'pa' : 'pf'})"/>`;
+  for (const a of arr) svg += `<line x1="${X(a.x1).toFixed(1)}" y1="${Y(a.y1).toFixed(1)}" x2="${X(a.x2).toFixed(1)}" y2="${Y(a.y2).toFixed(1)}" stroke="${a.ok ? okC : GREY}" stroke-width="${a.ok ? 1.8 : 1.2}" ${a.ok ? '' : 'stroke-dasharray="3 3" opacity="0.7"'} marker-end="url(#${a.ok ? 'pa' : 'pf'})"/>`;
   svg += '</svg>';
   const ok = arr.filter(a => a.ok).length;
   const side = `<div class="card scroll" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px">${teamSeg(app, log, 'pmTeam')}
@@ -153,7 +155,7 @@ function passmap(app, log) {
     ${segOf(app, 'pmHalf', [['all', '전·후반'], ['1', '전반'], ['2', '후반']], 'all')}
     ${playerSelect(app, log, 'pmPlayer', ti)}
     <div style="display:flex;gap:12px;align-items:baseline"><b class="num" style="font-size:22px">${arr.length}</b><span class="lbl">개 · 성공 ${ok} (${arr.length ? Math.round(ok / arr.length * 100) : 0}%)</span></div>
-    <span class="lbl" style="display:flex;gap:10px"><span style="color:${okC}">━ 성공</span><span style="color:#b9c6d8">┅ 실패</span></span></div>`;
+    <span class="lbl" style="display:flex;gap:10px"><span style="color:${okC}">━ 성공</span><span style="color:${GREY}">┅ 실패</span></span></div>`;
   return pitchBox(svg + dirTag(ti === 0 ? '공격 방향 →' : '← 공격 방향')) + side;
 }
 
@@ -177,16 +179,20 @@ function shots(app, log) {
   for (const sh of [...list].sort((a, b) => b.xg - a.xg)) {
     if (sh.x < L / 2) continue;
     const r = 1.5 + Math.sqrt(Math.min(sh.xg, 1)) * 8.5;   // 최소는 점, xG 1.0에서 최대(반지름 10)
-    svg += sh.goal
-      ? `<circle cx="${X(sh.y).toFixed(1)}" cy="${Y(sh.x).toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.9" stroke="#fff" stroke-width="1.2"><title>골 · xG ${sh.xg.toFixed(2)}</title></circle>`
-      : `<circle cx="${X(sh.y).toFixed(1)}" cy="${Y(sh.x).toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="0.1" stroke="${col}" stroke-width="1.5" ${sh.outcome === 'blocked' ? 'stroke-dasharray="2 2"' : ''}><title>${{ saved: '선방', off: '빗나감', blocked: '막힘' }[sh.outcome] || ''} · xG ${sh.xg.toFixed(2)}</title></circle>`;
+    // 골 = 팀색 / 선방 = 회색 / 골대 = 반 팀색·반 회색 / 빗나감 = 회색 테두리 / 막힘·굴절 = 회색 X
+    const cx = X(sh.y).toFixed(1), cy = Y(sh.x).toFixed(1), rr = r.toFixed(1), tt = `<title>${sh.goal ? '골' : sh.post ? '골대' : sh.outcome === 'blocked' || sh.defl ? '막힘·굴절' : sh.outcome === 'saved' ? '선방' : '빗나감'} · xG ${sh.xg.toFixed(2)}</title>`;
+    if (sh.goal) svg += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${col}" stroke="${col}" stroke-width="1.2">${tt}</circle>`;
+    else if (sh.post) svg += `<g>${tt}<path d="M${cx} ${(+cy - r).toFixed(1)} A ${rr} ${rr} 0 0 0 ${cx} ${(+cy + r).toFixed(1)} Z" fill="${col}"/><path d="M${cx} ${(+cy - r).toFixed(1)} A ${rr} ${rr} 0 0 1 ${cx} ${(+cy + r).toFixed(1)} Z" fill="${GREY}"/></g>`;
+    else if (sh.outcome === 'blocked' || sh.defl) { const q = Math.max(2.2, r * 0.75).toFixed(1); svg += `<g stroke="${GREY}" stroke-width="2" stroke-linecap="round">${tt}<line x1="${+cx - q}" y1="${+cy - q}" x2="${+cx + +q}" y2="${+cy + +q}"/><line x1="${+cx - q}" y1="${+cy + +q}" x2="${+cx + +q}" y2="${+cy - q}"/></g>`; }
+    else if (sh.outcome === 'saved') svg += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${GREY}">${tt}</circle>`;
+    else svg += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${GREY}" stroke-width="1.5">${tt}</circle>`;
   }
   svg += '</svg>';
   const goals = list.filter(x => x.goal).length, xg = list.reduce((a, b) => a + b.xg, 0), on = list.filter(x => x.goal || x.outcome === 'saved').length;
-  const stat = (v, l, hi) => `<div style="display:flex;align-items:center;gap:10px;height:34px"><b class="num" style="width:44px;text-align:center;font-size:18px;${hi ? `background:${col};border-radius:50%;height:34px;line-height:34px` : ''}">${v}</b><span class="lbl">${l}</span></div>`;
+  const stat = (v, l, hi) => `<div style="display:flex;align-items:center;gap:10px;height:34px"><b class="num" style="width:44px;text-align:center;font-size:18px;${hi ? `background:${col};color:${ti ? '#111418' : '#fff'};border-radius:50%;height:34px;line-height:34px` : ''}">${v}</b><span class="lbl">${l}</span></div>`;
   const side = `<div class="card scroll" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:4px">${teamSeg(app, log, 'shTeam')}${playerSelect(app, log, 'shPlayer', ti, '팀 전체', r => log.events.some(e => e.type === 'shot' && e.p === r.idx))}
     ${stat(goals, '골', true)}${stat(xg.toFixed(2), 'xG')}${stat(list.length, '슈팅')}${stat(on, '유효 슈팅')}${stat(list.length ? (xg / list.length).toFixed(2) : '0.00', '슈팅당 xG')}
-    <span class="lbl" style="line-height:1.4">원 크기 = xG · 채운 원 = 골 · 빈 원 = 실패(점선은 막힘)</span></div>`;
+    <span class="lbl" style="line-height:1.4">크기 = xG · <span style="color:${col}">●</span> 골 · <span style="color:${GREY}">●</span> 선방 · <span style="color:${col}">◐</span> 골대 · <span style="color:${GREY}">○</span> 빗나감 · <span style="color:${GREY}">✕</span> 막힘·굴절</span></div>`;
   return `<div class="pitch v" style="width:${w}px;height:${h}px;flex:none;align-self:center">${svg}</div>` + side;
 }
 
@@ -241,7 +247,7 @@ function controlOverlay(log) {
     const cw = L / gx, ch = W / gy;
     for (let cy = 0; cy < gy; cy++) for (let cx = 0; cx < gx; cx++) {
       const v = g[cy * gx + cx], a = Math.abs(v - 0.5) * 2;
-      ctx.fillStyle = v > 0.5 ? `rgba(59,130,246,${(a * 0.55).toFixed(3)})` : `rgba(255,90,90,${(a * 0.55).toFixed(3)})`;
+      ctx.fillStyle = v > 0.5 ? `rgba(59,130,246,${(a * 0.55).toFixed(3)})` : `rgba(242,244,247,${(a * 0.55).toFixed(3)})`;
       ctx.fillRect(X(cx * cw), Y(cy * ch), cw * sx + 1, ch * sy + 1);
     }
     const F = log.frames, S = log.frameStride, o = f * S, op = Math.max(0, f - 2) * S;

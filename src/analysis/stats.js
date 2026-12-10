@@ -202,7 +202,7 @@ export function shotList(log, ti, playerIdx = null) {
     if (e.type !== 'shot' || e.team !== ti) continue;
     if (playerIdx != null && e.p !== playerIdx) continue;
     const [x, y] = toLocal(log, ti, e.t, e.x, e.y);
-    out.push({ x, y, xg: e.xg, goal: e.outcome === 'goal', outcome: e.outcome, kind: e.kind, p: e.p, t: e.t });
+    out.push({ x, y, xg: e.xg, goal: e.outcome === 'goal', outcome: e.outcome, kind: e.kind, p: e.p, t: e.t, post: !!e.post, defl: !!e.defl });
   }
   return out;
 }

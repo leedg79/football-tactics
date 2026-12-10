@@ -242,13 +242,23 @@ export function smoothHeat(log, who, mode = 'all', gx = 84, gy = 54) {
   if (!log.frames) return { g, gx, gy, max: 0 };
   const idxs = typeof who === 'number' ? [who] : (who === 'team0' ? [...Array(11).keys()] : [...Array(11).keys()].map(i => i + 11));
   const ti = idxs[0] < 11 ? 0 : 1;
-  let last = 0;
+  // 공격·수비 구분: 공을 뺏긴 뒤 3초는 공격 동작의 연장으로 봄. 그 사이라도 수비 동작(태클·가로채기·파울·블록·걷어내기 또는 공 4m 안 접근)을 시작한 선수는 그때부터 수비
+  const DEF_EV = new Set(['tackle', 'intercept', 'foul', 'block', 'clear', 'smother']);
+  const defEv = new Map(); for (const e of log.events) if (DEF_EV.has(e.type) && e.p != null) { if (!defEv.has(e.p)) defEv.set(e.p, []); defEv.get(e.p).push(e.t); }
+  const grace = Math.round(30 / log.frameEvery);
+  let last = 0, lossF = -1e9, started = new Set();
   for (let f = 0; f < log.nFrames; f++) {
     const o = f * log.frameStride, ow = log.frames[o + 47];
-    if (ow >= 0) last = ow < 11 ? 0 : 1;
-    if (mode === 'att' && last !== ti) continue;
-    if (mode === 'def' && last === ti) continue;
+    if (ow >= 0) { const nt = ow < 11 ? 0 : 1; if (nt !== last && nt !== ti) { lossF = f; started = new Set(); } last = nt; }
+    const bx = log.frames[o + 44] / 10, by = log.frames[o + 45] / 10, tk = f * log.frameEvery;
     for (const i of idxs) {
+      let ph = last === ti ? 'att' : 'def';
+      if (ph === 'def' && f - lossF <= grace && !started.has(i)) {
+        const px = log.frames[o + i * 2] / 10, py = log.frames[o + i * 2 + 1] / 10, ev = defEv.get(i);
+        if (Math.hypot(px - bx, py - by) < 4 || (ev && ev.some(t => t <= tk && t >= lossF * log.frameEvery))) started.add(i); else ph = 'att';
+      }
+      if (mode === 'att' && ph !== 'att') continue;
+      if (mode === 'def' && ph !== 'def') continue;
       const [x, y] = viewXY(log, ti, f * log.frameEvery, log.frames[o + i * 2] / 10, log.frames[o + i * 2 + 1] / 10);
       const cx = Math.min(gx - 1, Math.max(0, Math.floor(x / L * gx))), cy = Math.min(gy - 1, Math.max(0, Math.floor(y / W * gy)));
       g[cy * gx + cx]++;

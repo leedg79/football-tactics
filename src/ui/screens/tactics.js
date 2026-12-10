@@ -47,7 +47,7 @@ function squadTable(app) {
       <span>${posBadge(sl.pos, lineOfPos(sl.pos))}</span><span class="ell" data-fit>${esc(shortName(p))}</span><span class="ell dim" title="${esc(ROLES[t.roles[i]].name)}" style="color:var(--sub)">${t.free[i] ? '프리롤' : esc(ROLES[t.roles[i]].name)}</span>
       <span class="num" style="font-weight:600;font-size:10px;color:${cc};text-align:right">${cond}%</span></button>`;
   });
-  rows += `<div class="sep">교체 명단 ${bench.length} · 교체할 선수를 누른 뒤 선발 선수를 누르면 바뀜</div>`;
+  rows += `<div class="sep">교체 명단 ${bench.length} · 벤치 선수와 선발 선수를 순서 상관없이 연달아 누르면 교체</div>`;
   for (const p of bench) {
     rows += `<button class="rw bench ${app.ui.pick === p.id ? 'pick' : ''}" style="grid-template-columns:${COLS}" data-a="bench" data-id="${p.id}">
       <span>${posBadge(p.pos, lineOfPos(p.pos))}</span><span class="ell" data-fit>${esc(shortName(p))}</span><span class="ell dim">#${p.number}</span><span class="num" style="text-align:right">${Math.round(p.condition ?? 100)}%</span></button>`;
@@ -298,10 +298,17 @@ export const actions = {
     if (app.ui.sel != null && app.ui.sel !== i && app.ui.panel == null && app.ui.swapMode) {
       [t.lineup[i], t.lineup[app.ui.sel]] = [t.lineup[app.ui.sel], t.lineup[i]]; app.save();
     }
-    app.ui.sel = i; app.ui.panel = 'role'; app.ui.tab = 'lineup'; app.render();
+    app.ui.lastTap = 'slot'; app.ui.sel = i; app.ui.panel = 'role'; app.ui.tab = 'lineup'; app.render();
   },
-  bench(app, ds) { app.ui.pick = app.ui.pick === ds.id ? null : ds.id; if (app.ui.pick) app.toast('바꿀 선발 선수를 누르면 교체됨'); app.render(); },
-  closePanel(app) { app.ui.panel = null; app.ui.sel = null; app.render(); },
+  bench(app, ds) {
+    // 선발(피치·명단)을 먼저 누르고 바로 벤치 선수를 누르면 교체
+    if (app.ui.lastTap === 'slot' && app.ui.sel != null && !app.ui.pick) {
+      const i = app.ui.sel; app.tactic.lineup[i] = ds.id; app.ui.lastTap = null; app.ui.panel = null;
+      app.toast('선수를 바꿨음'); app.save(); app.render(); return;
+    }
+    app.ui.lastTap = 'bench'; app.ui.pick = app.ui.pick === ds.id ? null : ds.id; if (app.ui.pick) app.toast('바꿀 선발 선수를 누르면 교체됨'); app.render();
+  },
+  closePanel(app) { app.ui.panel = null; app.ui.sel = null; app.ui.lastTap = null; app.render(); },
   backRole(app) { app.ui.panel = 'role'; app.render(); },
   detail(app) { app.ui.panel = 'detail'; app.render(); },
   profile(app, ds) { app.go('profile', { profile: ds.id, profileTeam: 'our', profileTab: 'info' }); },

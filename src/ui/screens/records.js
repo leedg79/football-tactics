@@ -199,19 +199,22 @@ function shots(app, log) {
 
 // ── 히트맵 ──
 function heatmapView(app, log) {
-  const who = app.ui.hmWho ?? 'team0', mode = app.ui.hmMode || 'all';
-  const opts = [['team0', log.teams[0].name + ' 전체'], ['team1', log.teams[1].name + ' 전체'], ...log.roster.map(r => [String(r.idx), `${r.team ? '상대' : '우리'} ${r.pos} - ${r.name}`])];
+  const who = String(app.ui.hmWho ?? 'team0'), mode = app.ui.hmMode || 'all';
   const ti = who === 'team1' || (+who >= 11) ? 1 : 0;
-  const ctl = `<div class="card" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:8px">
-    <label class="lbl" style="display:flex;flex-direction:column;gap:3px">대상<select class="inl" style="height:26px;font-size:11px" data-c="hmWho">${opts.map(([v, l]) => `<option value="${v}" ${String(who) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-    ${segOf(app, 'hmMode', [['all', '전체'], ['att', '점유 시'], ['def', '비점유 시']], 'all')}
-    <span class="lbl" style="line-height:1.4">0.2초마다 위치를 모아 부드럽게 표시 · 우리 팀은 오른쪽, 상대 팀은 왼쪽으로 공격</span>
+  // 양 팀 라인업: 팀 이름을 누르면 팀 전체 합산, 선수를 누르면 그 선수(다시 누르면 팀 전체)
+  const col = t => { const team = log.roster.filter(r => r.team === t).sort((a, b) => a.idx - b.idx), tk = 'team' + t;
+    return `<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><button class="btn sm ${who === tk ? 'pri' : ''}" data-a="hmPick" data-v="${tk}" style="justify-content:center"><span class="ell">${esc(log.teams[t].name)} 전체</span></button>
+      ${team.map(r => `<button class="btn sm ${who === String(r.idx) ? 'pri' : ''}" data-a="hmPick" data-v="${who === String(r.idx) ? tk : r.idx}" style="justify-content:flex-start;gap:5px;height:22px"><span class="lbl" style="width:26px;flex:none">${esc(r.pos)}</span><span class="ell" style="font-size:11px">${esc(r.name)}</span></button>`).join('')}</div>`; };
+  const ctl = `<div class="card scroll" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px">
+    ${segOf(app, 'hmMode', [['all', '전체'], ['att', '공격'], ['def', '수비']], 'all')}
+    <div style="display:flex;gap:6px">${col(0)}${col(1)}</div>
+    <span class="lbl" style="line-height:1.4">선수를 고르지 않으면 팀 전체 합산 · 공을 뺏긴 뒤 3초는 공격 동작의 연장으로 봄(그 사이 수비 동작을 시작한 선수는 수비) · 우리 팀은 오른쪽, 상대 팀은 왼쪽으로 공격</span>
     <span style="display:flex;gap:4px;align-items:center" class="lbl">적음<span style="flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#ffe14d33,#ffe14d,#ff9a2e,#e8442c)"></span>많음</span></div>`;
   return `<div class="pitch h" style="width:${PW}px;height:${PH}px"><canvas id="hmc" width="${PW * 2}" height="${PH * 2}" style="position:absolute;inset:0;width:${PW}px;height:${PH}px"></canvas>${dirTag(ti === 0 ? '공격 방향 →' : '← 공격 방향')}</div>` + ctl;
 }
 function drawHeat(app, log, root) {
   const cv = root.querySelector('#hmc'); if (!cv) return;
-  const who = app.ui.hmWho ?? 'team0', mode = app.ui.hmMode || 'all';
+  const who = String(app.ui.hmWho ?? 'team0'), mode = app.ui.hmMode || 'all';
   const hm = smoothHeat(log, who === 'team0' || who === 'team1' ? who : +who, mode);
   const ctx = cv.getContext('2d'), k = 2;
   const { s: lines } = pitchLines(PW, PH);
@@ -349,6 +352,7 @@ export const actions = {
   setUi(app, ds) { const v = ds.num || /^\d+$/.test(ds.v) ? +ds.v : ds.v; app.ui[ds.k2] = v; if (ds.k2 === 'pmTeam') app.ui.pmPlayer = ''; if (ds.k2 === 'shTeam') app.ui.shPlayer = ''; app.render(); },
   setUiSel(app, ds) { app.ui[ds.k2] = ds.value; app.render(); },
   hmWho(app, ds) { app.ui.hmWho = ds.value; app.render(); },
+  hmPick(app, ds) { app.ui.hmWho = String(ds.v); app.render(); },
   rpp() { rp && rp.toggle(); },
   step(app, ds) { if (!rp) return; rp.pause(); const log = app.reportLog.log, f = Math.max(0, Math.min(log.nFrames - 1, rp.frame + (+ds.s) * 10 / log.frameEvery)); rp.seek(f); rSync(app, app.root, log, f); },
   rpCtrl(app) { app.ui.rpCtrl = !app.ui.rpCtrl; app.render(); },

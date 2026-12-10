@@ -49,15 +49,23 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   const events = [], conditionHistory = [];
   // Explicit scale marker: unmarked existing saves retain legacy 120-point contract.
   const normalized = (pl,a,k) => Math.max(0,(a[k] ?? 0)/(pl.attrScale===100 ? 100 : 120)+(pl.bonusAttrs?.[k] ?? 0)/100);
-  const fatigueWeight = k => ['pace','acceleration'].includes(k)?.40:['agility','balance','strength','jumping','reflexes','rushingOut'].includes(k)?.45:['dribbling','tackling'].includes(k)?.35:['offTheBall','positioning','marking','workRate'].includes(k)?.30:['aggression','bravery','teamwork','leadership','determination'].includes(k)?.15:.25;
-  function refresh(e){const f=(1-e.stam/100)**1.6; for(const k of ATTR_KEYS)e.n[k]=e.baseN[k]*(1-fatigueWeight(k)*f);}
+  const MENTAL = new Set(['composure', 'concentration', 'decisions', 'anticipation', 'teamwork', 'positioning', 'vision', 'offTheBall']);
+  const fatigueWeight = k => ['pace','acceleration'].includes(k)?.40:['agility','balance','strength','jumping','reflexes','rushingOut'].includes(k)?.45:['dribbling','tackling','passing','technique','firstTouch','crossing','finishing','longShots','heading'].includes(k)?.35:['marking','workRate'].includes(k)?.30:MENTAL.has(k)?.10:['aggression','bravery','teamwork','leadership','determination'].includes(k)?.15:.25;
+  const losingT = [false, false], moraleTrace = [];
+  function refresh(e){
+    const det=e.baseN.determination, f=(1-e.stam/100)**1.6*(1-0.6*det), mo=e.mor??1;
+    const mk=mo>=1?1+0.04*Math.min(1,(mo-1)/0.2):1-0.12*Math.min(1,(1-mo)/0.4)*(1-0.6*det);   // 사기: 정신 능력치 ±, 투지가 저하를 상쇄
+    for(const k of ATTR_KEYS){let v=e.baseN[k]*(1-fatigueWeight(k)*f);if(MENTAL.has(k))v*=mk;if(losingT[e.ti]&&(k==='workRate'||k==='aggression'))v*=1+0.05*det;e.n[k]=v;}
+  }
 
   const passIntent=new Map(), decisionStats={};
   // 위치 기록(수비 반응 지연용, 최근 1.6초) · 오프더볼 움직임 통계
   const HP = new Float32Array(16 * 44), offBall = {};
   const lagPos = (o, lag) => { if (B.dead || tick < 16) return [o.x, o.y]; const k = ((tick - clamp(lag, 0, 15)) % 16) * 44 + o.idx * 2; return [HP[k], HP[k + 1]]; };
   // 수비수가 상대 움직임을 보고 반응하기까지(틱): 예측·판단·집중력이 좋을수록 빠름 (0.2~0.8초)
-  const reactLag = e => Math.round(2 + 6 * (1 - (0.4 * e.n.anticipation + 0.35 * e.n.decisions + 0.25 * e.n.concentration)));
+  // 우리 박스 안·바로 앞(약 22m)에서는 집중력에 비례해 반응·인지가 빨라짐(10~30%)
+  const boxK = e => (lx(e.ti, e.x) < 22 && Math.abs(ly(e.ti, e.y) - 34) < 24) ? 0.9 - 0.2 * e.n.concentration : 1;
+  const reactLag = e => Math.round((2 + 6 * (1 - (0.4 * e.n.anticipation + 0.35 * e.n.decisions + 0.25 * e.n.concentration))) * boxK(e));
   // 주발·약발: 오른쪽(+Y)으로 보내면 왼발, 왼쪽(-Y)으로 보내면 오른발이 자연스러움, 정면이면 주발
   const strongFoot = e => (e.footR >= e.footL ? 'R' : 'L');
   const footLv = (e, f) => (f === 'R' ? e.footR : e.footL);
@@ -108,7 +116,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   const frontWill = (e, mkd) => { const felt = clamp((pressFelt(e.ti) * 0.6 + (mkd == null ? 0 : clamp((5 - mkd) / 5, 0, 1) * 0.4)) * (0.85 + 0.3 * (1 - e.n.composure) + 0.15 * (1 - e.n.concentration)), 0, 1);
     return clamp(1 - felt * (1.35 - 0.9 * Math.max(courageOf(e), escapeOf(e))), 0, 1); };
   // 새 위협(교차·침투해 들어온 다른 선수)을 알아채기까지(틱)
-  const recogLag = e => Math.round(1 + 14 * (1 - (0.4 * e.n.anticipation + 0.35 * e.n.decisions + 0.25 * e.n.positioning)) + rng.next() * 2);
+  const recogLag = e => Math.round((1 + 14 * (1 - (0.4 * e.n.anticipation + 0.35 * e.n.decisions + 0.25 * e.n.positioning)) + rng.next() * 2) * boxK(e));
   const roster = [];
 
   // ── 선수 준비 ──
@@ -159,7 +167,27 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
   let halfEnd = HALF_TICKS + stoppage[0] * 10;
   const score = [0, 0];
   const clock = () => half === 0 ? Math.min((tick - halfStart) / 10, 45 * 60 + stoppage[0]) : 45 * 60 + (tick - halfStart) / 10;
-  const ev = (type, o) => { const r = { t: tick, c: Math.round(clock()), type, ...o }; if(type==='pass'){const k=passIntent.get(o.p);if(k){Object.assign(r,k);passIntent.delete(o.p);}} events.push(r); return r; };
+  const ev = (type, o) => { const r = { t: tick, c: Math.round(clock()), type, ...o }; if(type==='pass'){const k=passIntent.get(o.p);if(k){Object.assign(r,k);passIntent.delete(o.p);}} events.push(r); moraleOn(type, o); return r; };
+  // ── 사기(0.6~1.2): 팀 전체·개인 사건으로 오르내림. 주장 리더십은 하락 폭만 줄이고, 침착성이 높으면 개인 변동이 작음 ──
+  const capOf = ti => { let c = null; for (const m of teamOf(ti)) if (!c || m.baseN.leadership > c.baseN.leadership) c = m; return c; };
+  function moraleTeam(ti, d, quiet) { const cap = capOf(ti), k = d < 0 ? 1 - 0.4 * (cap ? cap.baseN.leadership : 0) : 1; for (const m of teamOf(ti)) { m.mor = clamp((m.mor ?? 1) + d * k, 0.6, 1.2); if (!quiet && Math.abs(d) >= 0.03) refresh(m); } }
+  function moraleInd(e, d) { if (!e) return; const cap = capOf(e.ti), k = (d < 0 ? 1 - 0.4 * (cap ? cap.baseN.leadership : 0) : 1) * (1 - 0.5 * e.baseN.composure); e.mor = clamp((e.mor ?? 1) + d * k, 0.6, 1.2); }
+  function moraleOn(type, o) {
+    if (!o || o.team == null || !E || !E.length) return;
+    const t = o.team, late = clock() > 75 * 60;
+    if (type === 'goal') { moraleTeam(t, 0.08); moraleTeam(1 - t, late ? -0.13 : -0.10); if (!o.own && o.p >= 0) moraleInd(E[o.p], 0.06); if (o.a >= 0) moraleInd(E[o.a], 0.04); }
+    else if (type === 'shot') { const xg = o.xg || 0;
+      if (o.outcome === 'goal' || o.outcome === 'saved') { const d = Math.min(0.02, 0.02 * xg / 0.3); moraleTeam(t, d, true); moraleInd(E[o.p], 0.01); moraleTeam(1 - t, -d, true); }
+      if (o.outcome !== 'goal' && xg >= 0.3) { moraleTeam(t, -0.015, true); moraleInd(E[o.p], -0.03); moraleTeam(1 - t, 0.01, true); } }
+    else if (type === 'save') { const xg = B.shot?.xg || 0, sup = xg >= 0.3; moraleInd(E[o.p], sup ? 0.03 : 0.01); moraleTeam(t, sup ? 0.03 : 0.005, true); if (sup) { moraleTeam(1 - t, -0.02, true); moraleInd(E[o.s], -0.02); } }
+    else if (type === 'block') { moraleTeam(t, 0.01, true); moraleInd(E[o.p], 0.02); }
+    else if (type === 'tackle') { if (o.ok) moraleInd(E[o.p], 0.01); }
+    else if (type === 'intercept') moraleInd(E[o.p], 0.01);
+    else if (type === 'dribbleResult') { if (o.ok) { moraleTeam(t, 0.005, true); moraleInd(E[o.p], 0.015); } else moraleInd(E[o.p], -0.01); }
+    else if (type === 'foul') moraleInd(E[o.p], -0.005);
+    else if (type === 'card') { if (o.card === 'red') { moraleTeam(t, -0.06); moraleTeam(1 - t, 0.05); } else moraleInd(E[o.p], -0.02); }
+    else if (type === 'penalty') moraleTeam(1 - t, -0.04);
+  }
 
   // 프레임 버퍼
   const maxFrames = Math.ceil((2 * HALF_TICKS + 600 * 10) / FRAME_EVERY) + 10;
@@ -392,18 +420,31 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     const gkQ = kind === 'header' ? gk.n.aerialReach * 0.4 + gk.n.reflexes * 0.6 : dist < 12 ? gk.n.oneOnOne * 0.5 + gk.n.reflexes * 0.5 : gk.n.reflexes * 0.6 + gk.n.handling * 0.4;
     let pOn = clamp(0.32 + 0.45 * skill + 0.1 * e.n.composure - 0.006 * dist - pressure * 0.12 - (5 - sLv) * 0.03, 0.15, 0.9);
     if (kind === 'header') pOn = clamp(0.1 + 0.32 * skill - pressure * 0.1, 0.08, 0.5);   // 헤더는 노마크라도 빗나가는 경우가 많음
-    const pGoal = Math.min(clamp(0.85 * xg * (0.62 + 0.6 * skill) * (0.85 + 0.2 * e.n.composure) * (1.45 - 0.65 * gkQ) * (1 - (5 - sLv) * 0.05), 0.004, 0.92), kind === 'header' ? 0.8 * pOn : 1);
-    // 블록: 슈팅 경로 앞의 수비
-    let blocked = false;
+    let pGoal = Math.min(clamp(0.85 * xg * (0.62 + 0.6 * skill) * (0.85 + 0.2 * e.n.composure) * (1.45 - 0.65 * gkQ) * (1 - (5 - sLv) * 0.05), 0.004, 0.92), kind === 'header' ? 0.8 * pOn : 1);
+    // 급한 슈팅: 가까운 수비가 있을 때 침착성·집중력·판단력이 낮을수록 서둘러 정확도·힘 조절이 흔들림
+    const calm = 0.5 * e.n.composure + 0.25 * e.n.concentration + 0.25 * e.n.decisions;
+    if (kind !== 'penalty' && kind !== 'freeKick' && pd < 3 && rng.chance(clamp(pressure * (1 - calm) * 1.3, 0, 0.6))) { pOn *= 0.6; pGoal *= 0.5; offBall.rushedShot = (offBall.rushedShot || 0) + 1; }
+    // 블록·굴절: 슈팅 경로 근처 수비가 몸을 던져 닿는 정도(터치 비율)로 완전 블록 / 굴절 / 살짝 스침
+    let blocked = false, deflect = null;
     if (kind !== 'penalty') for (const o of teamOf(opp)) {
       if (o.isGk) continue;
       const OX = lx(ti, o.x), OY = ly(ti, o.y);
-      if (OX <= X || OX > X + 0.7 * (L - X)) continue;
-      const t = (OX - X) / (L - X); const lineY = Y + (34 - Y) * t;
-      if (Math.abs(OY - lineY) < 1.5 && rng.chance(0.5 * (0.6 + 0.4 * o.n.bravery))) { blocked = o; break; }
+      if (OX <= X || OX > X + 0.85 * (L - X)) continue;
+      const t = (OX - X) / (L - X), dl = Math.abs(OY - (Y + (34 - Y) * t)), rr = 1.1 + 1.0 * o.n.bravery + 0.5 * o.n.agility;
+      if (dl > rr) continue;
+      const pT = clamp((1.15 - dl / rr) * (0.7 + 0.3 * o.n.anticipation), 0, 0.95);
+      if (!rng.chance(pT)) continue;
+      const f = clamp(1 - dl / rr + rng.normal() * 0.2, 0.05, 1);
+      if (f >= 0.6) blocked = o; else deflect = { o, f };
+      break;
     }
     const r = rng.next();
     let outcome = blocked ? 'blocked' : r < pGoal ? 'goal' : r < Math.max(pOn, pGoal + 0.05) ? 'saved' : 'off';
+    if (deflect) {
+      if (deflect.f >= 0.2 && outcome !== 'off' && rng.chance(clamp(deflect.f * 1.3, 0, 0.9))) outcome = 'off';   // 굴절돼 골문 밖(대부분 코너킥)
+      else if (deflect.f < 0.2 && outcome === 'saved' && rng.chance(0.08)) outcome = 'goal';                     // 살짝 스쳐 골키퍼 역동작
+      ev('deflect', { team: deflect.o.ti, p: deflect.o.idx, f: +deflect.f.toFixed(2), outcome });
+    }
     // 목표 지점 (로컬)
     let TY;
     if (outcome === 'goal') TY = 34 + (rng.next() * 2 - 1) * (GH - 0.4);
@@ -417,6 +458,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     B.vx = dx / Tf; B.vy = dy / Tf; B.z = kind === 'header' ? 2 : 0.2; B.vz = (TZ - B.z) / Tf + G * Tf / 2;
     if (outcome === 'blocked') { const bx = blocked.x - B.x, by = blocked.y - B.y, bd = Math.hypot(bx, by) || 1; const s = sp; B.vx = bx / bd * s; B.vy = by / bd * s; B.vz = 1; }
     B.owner = -1; B.inHands = false; B.setPiece = false; B.lastTouch = e.idx; B.lastTeam = ti; B.pass = null;
+    if (deflect) { B.lastTouch = deflect.o.idx; B.lastTeam = deflect.o.ti; }
     B.shot = { by: e.idx, ti, outcome, blocker: blocked ? blocked.idx : -1, gk: gk.idx, xg, kind };
     e.noTouch = 6; e.action = null;
     ev('shot', { team: ti, p: e.idx, x: +e.x.toFixed(1), y: +e.y.toFixed(1), xg: +xg.toFixed(3), outcome, kind });
@@ -727,6 +769,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         if(targetMarker){const p=dribP(e,targetMarker),room=clamp(destGap/4,.12,1),role=byline(e)||cutsIn(e)?1.16:isAttacker(e)?1.04:.88;
           uk=p*(val*k+.07*room+.55*Math.max(0,gain))*role-(1-p)*lossHere-cost-.025*(1-room);
           if(destGap<2||(isAttacker(e)&&!byline(e)&&!cutsIn(e)&&near>1))uk-=.09;
+          if(kind==='breakthrough')uk+=(e.n.bravery-0.5)*0.03;   // 용기: 1대1에서 안전한 선택과 위험한 선택 중 어느 쪽으로 기우는가
         }
         if (!best || uk > best.u) best = { kind: 'dribble', u: uk, QX, QY, tag: dtag, dribbleKind:kind, marker:targetMarker?.idx??no?.idx, side, destGap };
       }
@@ -1546,6 +1589,16 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
             }
           }
         }
+        // ── 슈팅 위협: 공 가진 상대가 우리 박스 근처에서 골문을 보면, 알아챈 가까운 1~2명이 슈팅 경로로 빠르게 들어가 각을 좁히고 막음 ──
+        {
+          const car=B.owner>=0&&E[B.owner].ti===opp?E[B.owner]:null;
+          if(car&&!B.dead){const CXl=lx(ti,car.x),CYl=ly(ti,car.y);
+            if(CXl<27&&Math.abs(CYl-34)<22&&car.fx*T[opp].dir>0.2){
+              const bl=field.filter(m=>tick-(car.gotT??0)>=reactLag(m)).sort((a,b)=>Math.hypot(a.x-car.x,a.y-car.y)-Math.hypot(b.x-car.x,b.y-car.y)).slice(0,2);
+              bl.forEach((m,i)=>{const gy=34+(i===0?0:(CYl<34?-2.5:2.5)),vx=-CXl,vy=gy-CYl,vl=Math.hypot(vx,vy)||1,off=i===0?1.8:3.2;
+                target.set(m,{X:clamp(CXl+vx/vl*off,0.5,104),Y:clamp(CYl+vy/vl*off,1,67)});m.blockUntil=tick+3;offBall.shotBlockPos=(offBall.shotBlockPos||0)+1;});
+            }}
+        }
         // ── 수비라인: 센터백·풀백은 하나의 높이를 공유(한 명만 튀어나가면 그 뒤가 오프사이드 없는 위험 공간) ──
         {
           const backs=field.filter(e=>lineIdx(e)===0);
@@ -1558,7 +1611,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
                 const ourV=backs.reduce((v,m)=>v+m.vmax,0)/backs.length;if(ov>ourV){LX-=clamp((ov-ourV)*2.5,0,4);offBall.lineDrop=(offBall.lineDrop||0)+1;}}}                                 // 공 가진 상대가 압박받으면 올리고, 앞을 보고 자유로우면 내림
             if(B.owner<0&&B.pass&&E[B.pass.from]?.ti===opp&&lx(ti,B.pass.tx)>lx(ti,B.pass.x0)+2){LX+=inst.offsideTrap?5:3;offBall.trapStep=(offBall.trapStep||0)+1;}   // 상대가 뒤로 돌리면 라인을 함께 올림
             LX=clamp(Math.min(LX,BX-2),6,70);
-            const org=clamp(0.45*backs.reduce((v,e)=>v+e.n.concentration,0)/backs.length+0.45*backs.reduce((v,e)=>v+e.n.positioning,0)/backs.length+0.15*Math.max(...backs.map(e=>e.n.leadership)),0,1);
+            const org=clamp(0.5*backs.reduce((v,e)=>v+e.n.concentration,0)/backs.length+0.5*backs.reduce((v,e)=>v+e.n.positioning,0)/backs.length,0,1);
             const cbs=backs.filter(e=>e.roleGroup==='CB').sort((a,b)=>anchor.get(a).Y-anchor.get(b).Y);
             for(const e of backs){
               const t={...(target.get(e)||anchor.get(e))};
@@ -1602,7 +1655,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       // ── 같은 줄 좌우 순서·최소 간격(수비 6m·공격 8m): 순서가 뒤집히면 둘을 벌려 원래 순서로 ──
       {
         const gapMin = pt === ti ? 8 : 6;
-        const exempt = e => e.idx === B.owner || (pt !== ti && (e.press || (e.jumpUntil || 0) > tick || ((e.tightMark || 0) > tick && Math.hypot(lx(ti, e.x) - BX, ly(ti, e.y) - BY) < 3)))
+        const exempt = e => e.idx === B.owner || (pt !== ti && (e.press || (e.jumpUntil || 0) > tick || (e.blockUntil || 0) > tick || ((e.tightMark || 0) > tick && Math.hypot(lx(ti, e.x) - BX, ly(ti, e.y) - BY) < 3)))
           || (pt === ti && ((e.swp && e.swp.until > tick) || e.intent?.kind === 'run' || /swap|pull|drag|feint/.test(e.mv?.kind || '')));
         for (const li of [0, 1, 2]) {
           const grp = team.filter(m => !m.isGk && lineIdx(m) === li).sort((a, b) => a.home.base.y - b.home.base.y);
@@ -1666,7 +1719,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         }
         tx = clamp(tx, -1, L + 1); ty = clamp(ty, -1, W + 1);
         if (pt !== ti) { e.wall = null; e.intent = null; e.mv = null; T[ti].attackPlan=null; }
-        const hot = (e.jumpUntil || 0) > tick || ((e.recoverUntil || 0) > tick && Math.hypot(tx - e.x, ty - e.y) > 3) || (e.tightMark || 0) > tick || (pt === ti && e.intent?.kind === 'run') || pressers.includes(e) || (chase[ti] && chase[ti].e === e) || prio(e) || (e.sup && e.sup.until > tick) || e.runUntil > tick || e.rush || (e.wall && e.wall.until > tick) || (e.crash && pt === ti);
+        const hot = (e.jumpUntil || 0) > tick || (e.blockUntil || 0) > tick || ((e.recoverUntil || 0) > tick && Math.hypot(tx - e.x, ty - e.y) > 3) || (e.tightMark || 0) > tick || (pt === ti && e.intent?.kind === 'run') || pressers.includes(e) || (chase[ti] && chase[ti].e === e) || prio(e) || (e.sup && e.sup.until > tick) || e.runUntil > tick || e.rush || (e.wall && e.wall.until > tick) || (e.crash && pt === ti);
         // 목표 변화 완화 (급하지 않을 때)
         if (hot || e.tx == null) { e.tx = tx; e.ty = ty; }
         else { const k=e.intent?.kind==='support'?0.5:0.3; e.tx += (tx - e.tx) * k; e.ty += (ty - e.ty) * k; }
@@ -1808,7 +1861,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         return;
       }
       ev('pass', { team: E[pass.from].ti, p: pass.from, pt: pass.ptype, pr: pass.pred, r: e.idx, ok: succ ? 1 : 0, x: +pass.x0.toFixed(1), y: +pass.y0.toFixed(1), x2: +e.x.toFixed(1), y2: +e.y.toFixed(1), long: pass.long ? 1 : 0, cross: pass.cross ? 1 : 0, prog: succ ? +(lx(e.ti, e.x) - lx(e.ti, pass.x0)).toFixed(1) : 0 });
-      if (!succ) { ev('intercept', { team: e.ti, p: e.idx, x: +e.x.toFixed(1), y: +e.y.toFixed(1) }); E[pass.from].mist += 0.7; }
+      if (!succ) { ev('intercept', { team: e.ti, p: e.idx, x: +e.x.toFixed(1), y: +e.y.toFixed(1) }); E[pass.from].mist += 0.7; moraleInd(E[pass.from], lx(E[pass.from].ti, e.x) < 52.5 ? -0.02 : -0.01); }
       // 원투·3자·오버랩 움직임 성공
       if (succ && e.wall && e.wall.until > tick) { ev('moveOk', { team: e.ti, p: e.idx, kind: e.wall.kind }); e.wall = null; }
       const pf = E[pass.from];
@@ -2080,15 +2133,15 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
       const contain=clamp((cover?.53:0)+(pursuing?.25:0)+(shoulder?.24:0)+.12*d.n.positioning,0,.88);
       const alternative=contain*(.7+.3*cognition);
       const emergency=!cover&&X<30&&gapGoal<15&&threat>.83&&predicted<threshold&&bold>.72;
-      const advantage=predicted-alternative+(1-judgement)*bold*.22;
-      if(bd>.55&&bd<2.75&&(d.slideUntil||0)<=tick&&(predicted>=threshold||emergency)&&advantage>.10+.18*(1-bold)+hesitation+(line===2?.20:line===1?.08:-.09)&&threat>(line===2?.58:line===1?.35:.27)){
+      const advantage=predicted-alternative+(1-judgement)*bold*.22-(box?best.foul*(1+1.2*judgement)+.04:0);   // 박스 안: 접촉 위험(페널티킥·카드)을 판단력만큼 피함
+      if(bd>.55&&bd<2.75&&(d.slideUntil||0)<=tick&&(predicted>=threshold||emergency&&(!box||judgement<.4))&&advantage>.10+.18*(1-bold)+hesitation+(box?.08*judgement:0)+(line===2?.20:line===1?.08:-.09)&&threat>(line===2?.58:line===1?.35:.27)){
         d.stam=Math.max(0,d.stam-.14);d.slideUntil=tick+35;d.duelUntil=tick+18;d.stun=10;
         const attackSkill=(o.n.technique+o.n.dribbling+o.n.agility+o.n.flair+o.n.decisions)/5;
         const evade=(.08+.36*attackSkill)*(1-.65*d.n.anticipation);
         const actualX=fx+rng.normal()*evade,actualY=fy+rng.normal()*evade;
         const ang=best.angle+rng.normal()*sigma*.78,ux=Math.cos(ang),uy=Math.sin(ang);
         const [tb,tp]=assess(ang,actualX,actualY,px,py);
-        const intensity=clamp((Math.hypot(d.vx-o.vx,d.vy-o.vy)+1.5+2.5*bold)/10,0,1);
+        const intensity=clamp((Math.hypot(d.vx-o.vx,d.vy-o.vy)+1.5+2.5*bold)/10*(box?1-.3*(.6*judgement+.4*d.n.composure):1),0,1);   // 박스 안: 판단력·침착성만큼 조심스럽게 들어감
         const foul=tp<=len&&(tp<=tb||tb<=len&&intensity>.85),hit=tb<=len&&!foul;
         ev('tackle',{team:d.ti,p:d.idx,v:o.idx,ok:hit?1:0,first:tp<=len&&tp<=tb?'player':tb<=len?'ball':'none',intensity,predicted,emergency,foul:foul?1:0,x:d.x,y:d.y,threshold,threat,alternative});
         if(foul){ev('foul',{team:d.ti,p:d.idx,v:o.idx,x:o.x,y:o.y});const card=(emergency&&X<30&&!cover&&gapGoal<15)||(intensity>.97&&rng.chance(P.redRough))?'red':emergency||(intensity>.92&&rng.chance(P.yellowRough))||rng.chance(P.yellowP)?'yellow':null;if(card)ev('card',{team:d.ti,p:d.idx,v:o.idx,card,provisional:true});if(box)setDead('penalty',o.ti,wx(o.ti,94),34,null,40);else setDead('freeKick',o.ti,o.x,o.y,null,30);return;}
@@ -2323,7 +2376,9 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
         kickoff(1);
       } else break;
     }
-    if(tick%50===0){for(const e of E)refresh(e);for(const t of T)t.lossE=(t.lossE||0)*0.992;}   // 압박 체감은 1분에 약 10%씩 줄어듦   // 체력 반영 능력치는 5초마다(속도 최적화)
+    if(tick%50===0){for(const ti of [0,1]){losingT[ti]=score[ti]<score[1-ti];for(const m of teamOf(ti))m.mor=(m.mor??1)+(1-(m.mor??1))*0.05*(5/60);if(losingT[ti])moraleTeam(ti,-(clock()>75*60?0.008:0.004)*(5/60),true);}
+      for(const e of E)refresh(e);
+      if(tick%600===0)moraleTrace.push([Math.round(clock()/60),...[0,1].map(ti=>+(teamOf(ti).reduce((v,m)=>v+(m.mor??1),0)/teamOf(ti).length).toFixed(3))]);for(const t of T)t.lossE=(t.lossE||0)*0.992;}   // 압박 체감은 1분에 약 10%씩 줄어듦   // 체력 반영 능력치는 5초마다(속도 최적화)
     if(tick%9000===0)conditionHistory.push({minute:tick/600,values:E.map(e=>+e.stam.toFixed(2))});
     if (pending.length) processChanges();
     if (B.dead) deadBall();
@@ -2369,7 +2424,7 @@ export function simulate({ home, away, seed = 1, frames = true, onProgress = nul
     nFrames,
     frames: buf ? buf.slice(0, nFrames * FRAME_STRIDE) : null,
     events,
-    decisionStats, offBall,
+    decisionStats, offBall, moraleTrace,
     distance: E.map(e => Math.round(e.dist)),
     stamina: E.map(e => Math.round(e.stam)), conditionHistory, effectiveAttrs:E.map(e=>Object.fromEntries(ATTR_KEYS.map(k=>[k,+(e.n[k]*100).toFixed(2)]))),
     tacticsSnapshot: tacticsAtStart,

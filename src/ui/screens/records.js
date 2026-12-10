@@ -3,7 +3,7 @@
 import { topbar, tacMenuSheet } from '../../app.js';
 import { esc, I } from '../dom.js';
 import { matchesDB } from '../../save/store.js';
-import { teamStats, playerStats, tacticalCheck, passNetwork, shotList, passArrows, smoothHeat, controlGrid, controlSummary } from '../../analysis/stats.js';
+import { teamStats, playerStats, tacticalCheck, passNetwork, shotList, ownGoalsFor, passArrows, smoothHeat, controlGrid, controlSummary } from '../../analysis/stats.js';
 import { createReplay, attachScrub } from '../../replay/renderer.js';
 import { fmtClock, scrubBar } from './match.js';
 import { tacticMetrics } from '../../tactics/resolve.js';
@@ -178,7 +178,7 @@ function shots(app, log) {
   const col = TEAM_COL[ti];
   for (const sh of [...list].sort((a, b) => b.xg - a.xg)) {
     if (sh.x < L / 2) continue;
-    const r = 1.5 + Math.sqrt(Math.min(sh.xg, 1)) * 8.5;   // 최소는 점, xG 1.0에서 최대(반지름 10)
+    const r = Math.max(sh.goal ? 3.5 : 0, 1.5 + Math.sqrt(Math.min(sh.xg, 1)) * 8.5);   // 최소는 점, xG 1.0에서 최대(반지름 10)
     // 골 = 팀색 / 선방 = 회색 / 골대 = 반 팀색·반 회색 / 빗나감 = 회색 테두리 / 막힘·굴절 = 회색 X
     const cx = X(sh.y).toFixed(1), cy = Y(sh.x).toFixed(1), rr = r.toFixed(1), tt = `<title>${sh.goal ? '골' : sh.post ? '골대' : sh.outcome === 'blocked' || sh.defl ? '막힘·굴절' : sh.outcome === 'saved' ? '선방' : '빗나감'} · xG ${sh.xg.toFixed(2)}</title>`;
     if (sh.goal) svg += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${col}" stroke="${col}" stroke-width="1.2">${tt}</circle>`;
@@ -188,10 +188,11 @@ function shots(app, log) {
     else svg += `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="none" stroke="${GREY}" stroke-width="1.5">${tt}</circle>`;
   }
   svg += '</svg>';
+  const og = player == null ? ownGoalsFor(log, ti) : 0;
   const goals = list.filter(x => x.goal).length, xg = list.reduce((a, b) => a + b.xg, 0), on = list.filter(x => x.goal || x.outcome === 'saved').length;
   const stat = (v, l, hi) => `<div style="display:flex;align-items:center;gap:10px;height:34px"><b class="num" style="width:44px;text-align:center;font-size:18px;${hi ? `background:${col};color:${ti ? '#111418' : '#fff'};border-radius:50%;height:34px;line-height:34px` : ''}">${v}</b><span class="lbl">${l}</span></div>`;
   const side = `<div class="card scroll" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:4px">${teamSeg(app, log, 'shTeam')}${playerSelect(app, log, 'shPlayer', ti, '팀 전체', r => log.events.some(e => e.type === 'shot' && e.p === r.idx))}
-    ${stat(goals, '골', true)}${stat(xg.toFixed(2), 'xG')}${stat(list.length, '슈팅')}${stat(on, '유효 슈팅')}${stat(list.length ? (xg / list.length).toFixed(2) : '0.00', '슈팅당 xG')}
+    ${stat(goals, og ? `골 · 상대 자책골 ${og} 별도` : '골', true)}${stat(xg.toFixed(2), 'xG')}${stat(list.filter(x => x.kind !== 'pass').length, '슈팅')}${stat(on, '유효 슈팅')}${stat(list.filter(x => x.kind !== 'pass').length ? (xg / list.filter(x => x.kind !== 'pass').length).toFixed(2) : '0.00', '슈팅당 xG')}
     <span class="lbl" style="line-height:1.4">크기 = xG · <span style="color:${col}">●</span> 골 · <span style="color:${GREY}">●</span> 선방 · <span style="color:${col}">◐</span> 골대 · <span style="color:${GREY}">○</span> 빗나감 · <span style="color:${GREY}">✕</span> 막힘·굴절</span></div>`;
   return `<div class="pitch v" style="width:${w}px;height:${h}px;flex:none;align-self:center">${svg}</div>` + side;
 }

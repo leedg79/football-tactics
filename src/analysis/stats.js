@@ -197,14 +197,25 @@ export function passNetwork(log, ti, minN = 5) {
 
 // 슈팅 목록 — 공격 방향 기준 좌표(골문 x=105)
 export function shotList(log, ti, playerIdx = null) {
-  const out = [];
-  for (const e of log.events) {
-    if (e.type !== 'shot' || e.team !== ti) continue;
-    if (playerIdx != null && e.p !== playerIdx) continue;
+  // 실제 득점(goal 이벤트)과 맞춤: 선방·굴절 뒤 들어간 골은 직전 슛을 골로, 슛 없이 들어간 골(패스·크로스가 그대로 들어감)은 그 킥 위치를 골로 추가. 자책골은 제외(ownGoals로 따로 셈)
+  const all = [], ev = log.events;
+  for (const e of ev) if (e.type === 'shot' && e.team === ti) {
     const [x, y] = toLocal(log, ti, e.t, e.x, e.y);
-    out.push({ x, y, xg: e.xg, goal: e.outcome === 'goal', outcome: e.outcome, kind: e.kind, p: e.p, t: e.t, post: !!e.post, defl: !!e.defl });
+    all.push({ x, y, xg: e.xg, goal: e.outcome === 'goal', outcome: e.outcome, kind: e.kind, p: e.p, t: e.t, post: !!e.post, defl: !!e.defl });
   }
-  return out;
+  for (let j = 0; j < ev.length; j++) {
+    const g = ev[j]; if (g.type !== 'goal' || g.team !== ti || g.own) continue;
+    const sh = [...all].reverse().find(s => s.t <= g.t && g.t - s.t <= 60);
+    if (sh) { sh.goal = true; continue; }
+    const k = [...ev.slice(0, j + 1)].reverse().find(x => x.t <= g.t && g.t - x.t <= 60 && x.team === ti && (x.type === 'pass' || x.type === 'cross'));
+    const src = k || g; if (src.x == null) continue;
+    const [x, y] = toLocal(log, ti, src.t ?? g.t, src.x, src.y);
+    all.push({ x, y, xg: 0, goal: true, outcome: 'goal', kind: 'pass', p: k ? k.p : g.p, t: g.t, post: false, defl: false });
+  }
+  all.sort((a, b) => a.t - b.t);
+  return playerIdx == null ? all : all.filter(s => s.p === playerIdx);
+}
+export function ownGoalsFor(log, ti) { return log.events.filter(e => e.type === 'goal' && e.team === ti && e.own).length;
 }
 
 // 패스 화살표 — filter: final3(파이널 서드 진입) | prog(전진) | all

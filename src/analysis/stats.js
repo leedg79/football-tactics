@@ -219,7 +219,7 @@ export function ownGoalsFor(log, ti) { return log.events.filter(e => e.type === 
 }
 
 // 패스 화살표 — filter: final3(파이널 서드 진입) | prog(전진) | all
-export function passArrows(log, ti, { filter = 'final3', result = 'all', player = null, half = 'all' } = {}) {
+export function passArrows(log, ti, { filter = 'box', result = 'all', player = null, half = 'all' } = {}) {
   const h2 = log.halves[1]?.start ?? Infinity;
   const out = [];
   for (const e of log.events) {
@@ -228,8 +228,9 @@ export function passArrows(log, ti, { filter = 'final3', result = 'all', player 
     if (half === '1' && e.t >= h2) continue; if (half === '2' && e.t < h2) continue;
     if (result === 'ok' && !e.ok) continue; if (result === 'fail' && e.ok) continue;
     const [ax, ay] = toLocal(log, ti, e.t, e.x, e.y), [bx, by] = toLocal(log, ti, e.t, e.x2, e.y2);
-    if (filter === 'final3' && !(ax < 70 && bx >= 70)) continue;
-    if (filter === 'prog' && !(bx - ax >= 10 || (bx > 88.5 && Math.abs(by - 34) < 20 && !(ax > 88.5 && Math.abs(ay - 34) < 20)))) continue;
+    const inBox = (x, y) => x > 88.5 && Math.abs(y - 34) < 20.16;
+    if (filter === 'box' && !(inBox(bx, by) && !inBox(ax, ay))) continue;                       // 박스 투입: 박스 밖에서 박스 안으로
+    if (filter === 'prog' && !(bx - ax >= 10 || (ax < 70 && bx >= 70) || (inBox(bx, by) && !inBox(ax, ay)))) continue;   // 전진: 10m 이상 전진·파이널 서드 진입·박스 투입
     const v1 = ti === 0 ? [ax, ay] : [L - ax, W - ay], v2 = ti === 0 ? [bx, by] : [L - bx, W - by];
     out.push({ x1: v1[0], y1: v1[1], x2: v2[0], y2: v2[1], ok: !!e.ok, p: e.p, cross: !!e.cross });
   }

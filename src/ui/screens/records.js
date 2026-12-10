@@ -137,7 +137,7 @@ function network(app, log) {
 // ── 패스맵 ──
 function passmap(app, log) {
   const ti = app.ui.pmTeam ?? 0;
-  const filter = app.ui.pmFilter || 'final3', result = app.ui.pmResult || 'all', half = String(app.ui.pmHalf || 'all');
+  const filter = app.ui.pmFilter || 'box', result = app.ui.pmResult || 'all', half = String(app.ui.pmHalf || 'all');
   const player = app.ui.pmPlayer === '' || app.ui.pmPlayer == null ? null : +app.ui.pmPlayer;
   const arr = passArrows(log, ti, { filter, result, player, half });
   const { s: lines, X, Y } = pitchLines(PW, PH);
@@ -145,12 +145,12 @@ function passmap(app, log) {
   let svg = `<svg width="${PW}" height="${PH}" style="position:absolute;inset:0" aria-label="패스맵"><defs>
     <marker id="pa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${okC}"/></marker>
     <marker id="pf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="${GREY}"/></marker></defs>${lines}`;
-  if (filter === 'final3') { const fx = ti === 0 ? X(70) : X(35); svg += `<line x1="${fx}" y1="${Y(0)}" x2="${fx}" y2="${Y(W)}" stroke="#c8bce9" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>`; }
+  if (filter === 'box') { const bx0 = ti === 0 ? X(88.5) : X(0), bw = Math.abs(X(16.5) - X(0)); svg += `<rect x="${bx0}" y="${Y(13.84)}" width="${bw}" height="${Math.abs(Y(54.16) - Y(13.84))}" fill="none" stroke="#c8bce9" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.8"/>`; }
   for (const a of arr) svg += `<line x1="${X(a.x1).toFixed(1)}" y1="${Y(a.y1).toFixed(1)}" x2="${X(a.x2).toFixed(1)}" y2="${Y(a.y2).toFixed(1)}" stroke="${a.ok ? okC : GREY}" stroke-width="${a.ok ? 1.8 : 1.2}" ${a.ok ? '' : 'stroke-dasharray="3 3" opacity="0.7"'} marker-end="url(#${a.ok ? 'pa' : 'pf'})"/>`;
   svg += '</svg>';
   const ok = arr.filter(a => a.ok).length;
   const side = `<div class="card scroll" style="flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;gap:6px">${teamSeg(app, log, 'pmTeam')}
-    ${segOf(app, 'pmFilter', [['final3', '파이널 서드'], ['prog', '전진'], ['all', '전체']], 'final3')}
+    ${segOf(app, 'pmFilter', [['box', '박스 투입'], ['prog', '전진'], ['all', '전체']], 'box')}
     ${segOf(app, 'pmResult', [['all', '전체'], ['ok', '성공'], ['fail', '실패']], 'all')}
     ${segOf(app, 'pmHalf', [['all', '전·후반'], ['1', '전반'], ['2', '후반']], 'all')}
     ${playerSelect(app, log, 'pmPlayer', ti)}

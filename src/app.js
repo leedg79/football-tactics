@@ -124,6 +124,7 @@ export function boot() {
     app.state.attrScale=100; app.save();
   }
   if (!app.state.opp?.tactic) app.state.opp = buildOpp(app.state.our, app.state.oppCfg);
+  for (const p of app.state.our.players) p.condition = 100;   // 싱글 모드: 컨디션은 항상 100%
   scaleStage();
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);

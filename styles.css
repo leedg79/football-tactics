@@ -258,3 +258,5 @@ button:focus-visible,input:focus-visible,select:focus-visible {outline-color:var
 #overview .live-stat{margin-bottom:6px}
 #overview .live-stat>div:first-child{grid-template-columns:44px 1fr 44px;font-size:10px}
 #overview small{font-size:8px;color:var(--sub);font-weight:400}
+/* 경기 시작 대기 */
+.start-ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgba(10,15,20,.55);border-radius:inherit}

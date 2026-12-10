@@ -278,7 +278,7 @@ export function render(app) {
   const avgFit = (players(app).reduce((s, p, i) => s + roleStars(p, t.roles[i]), 0) / 11).toFixed(1);
   const sub = { lineup: `선발 11 · 평균 적합도 ${avgFit} · 행을 눌러 역할 설정`, team: '팀 지시', preview: '미리보기', setpiece: '세트피스', opp: '상대 지시' }[tab];
   const tabs = `<div class="tabs">${TABS.map(([k, l, ic]) => `<button data-a="tab" data-t="${k}" class="${(k === tab || (k === 'formation' && ui.sheet === 'formation')) ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}</div>`;
-  return topbar(app, '전술', sub) + `<div class="content">${content}</div>` + tabs + sheet(app);
+  return topbar(app, '전술', sub, `<button class="btn" data-a="tacMenu">전술 저장·불러오기</button>`) + `<div class="content">${content}</div>` + tabs + sheet(app);
 }
 
 export const actions = {

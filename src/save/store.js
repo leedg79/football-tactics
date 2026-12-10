@@ -41,6 +41,10 @@ export const matchesDB = {
   get: (id) => tx('matches', 'readonly', s => s.get(id)),
   del: (id) => tx('matches', 'readwrite', s => s.delete(id)),
 };
+export const rostersDB = {   // 저장한 로스터 목록(선수 전체 정보) — localStorage 한도를 피하려고 IndexedDB에 둠
+  all: async () => (await tx('photos', 'readonly', s => s.get('__rosters__'))) || [],
+  set: (list) => tx('photos', 'readwrite', s => s.put(list, '__rosters__')),
+};
 export const photosDB = {
   put: (playerId, dataUrl) => tx('photos', 'readwrite', s => s.put(dataUrl, playerId)),
   get: (playerId) => tx('photos', 'readonly', s => s.get(playerId)),

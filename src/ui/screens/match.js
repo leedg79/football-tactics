@@ -31,15 +31,20 @@ function scoreAt(log, frame) {
 
 // Current replay position only; never show future events.
 export function liveStats(log, frame) {
-  const tick=frame*log.frameEvery, S=[0,1].map(()=>({shots:0,target:0,xg:0,passes:0,ok:0,fouls:0,corners:0,saves:0,poss:0}));
+  const tick=frame*log.frameEvery, S=[0,1].map(()=>({shots:0,target:0,xg:0,passes:0,ok:0,fouls:0,corners:0,saves:0,poss:0,tackles:0,crosses:0}));
   for(const e of log.events){if(e.t>tick)break;const x=S[e.team];if(!x)continue;
     if(e.type==='shot'){x.shots++;x.xg+=e.xg||0;if(['goal','saved'].includes(e.outcome))x.target++;}
-    if(e.type==='pass'){x.passes++;if(e.ok)x.ok++;}if(e.type==='foul')x.fouls++;if(e.type==='corner')x.corners++;if(e.type==='save')x.saves++;
+    if(e.type==='pass'){x.passes++;if(e.ok)x.ok++;if(e.cross||e.kickKind==='cross')x.crosses++;}if(e.type==='tackle'&&e.ok)x.tackles++;if(e.type==='foul')x.fouls++;if(e.type==='corner')x.corners++;if(e.type==='save')x.saves++;
   }
   const counts=[0,0];let last=-1;
   if(log.frames)for(let f=0;f<=Math.min(log.nFrames-1,Math.floor(frame));f++){const owner=log.frames[f*log.frameStride+47];if(owner>=0&&owner<22)last=owner<11?0:1;if(last>=0)counts[last]++;}
   const total=counts[0]+counts[1];S[0].poss=total?Math.round(100*counts[0]/total):50;S[1].poss=100-S[0].poss;
   return S;
+}
+function overviewHTML(log,frame){
+ const s=liveStats(log,frame);return [['poss','점유율'],['shots','슈팅'],['xg','xG 누적'],['ok','패스 성공'],['tackles','태클 성공'],['crosses','크로스']].map(([k,l])=>{const a=s[0][k],b=s[1][k],v=a+b?100*a/(a+b):50;
+  const fmt=t=>k==='poss'?t.poss+'%':k==='xg'?t.xg.toFixed(2):k==='ok'?`${t.ok}<small> ${t.passes?Math.round(100*t.ok/t.passes):0}%</small>`:t[k];
+  return `<div class="live-stat"><div><b>${fmt(s[0])}</b><span>${l}</span><b>${fmt(s[1])}</b></div><div class="live-meter"><i style="width:${v}%"></i></div></div>`}).join('');
 }
 function liveStatsHTML(log,frame){
  const s=liveStats(log,frame);return [['poss','점유율','%'],['shots','슈팅',''],['target','유효 슈팅',''],['xg','xG',''],['passes','패스',''],['ok','패스 성공',''],['corners','코너킥',''],['fouls','파울',''],['saves','선방','']].map(([k,l,u])=>{const a=s[0][k],b=s[1][k],v=a+b?100*a/(a+b):50;const fmt=x=>(k==='xg'?x.toFixed(2):x)+u;return `<div class="live-stat"><div><b>${fmt(a)}</b><span>${l}</span><b>${fmt(b)}</b></div><div class="live-meter"><i style="width:${v}%"></i></div></div>`}).join('');
@@ -85,14 +90,14 @@ export function render(app) {
   // 중계
   const log = app.matchLog;
   const f=ui.liveFrame||0,sc=scoreAt(log,f);
-  const scoreboard=`<div class="card match-score"><div><b>${esc(log.teams[0].name)}</b><span class="lbl">${esc(app.live?.tactic.formation||log.teams[0].formation)}</span></div><div class="score-center"><span id="clock" class="lbl">${fmtClock(log,f)}</span><b id="score" class="num">${sc[0]} - ${sc[1]}</b></div><div><b>${esc(log.teams[1].name)}</b><span class="lbl">${esc(log.teams[1].formation)}</span></div></div>`;
+  const scoreboard=`<div class="match-score"><div><b class="ell">${esc(log.teams[0].name)}</b><span class="lbl">${esc(app.live?.tactic.formation||log.teams[0].formation)}</span></div><div class="score-center"><span id="clock" class="lbl">${fmtClock(log,f)}</span><b id="score" class="num">${sc[0]} - ${sc[1]}</b></div><div><b class="ell">${esc(log.teams[1].name)}</b><span class="lbl">${esc(log.teams[1].formation)}</span></div></div>`;
   const right = `<div class="match-events">
-    <div class="card match-feed"><div class="board-heading"><b>이벤트 로그</b></div><div class="scroll ev-list" id="feed">${feed(log,f)}</div></div>
+    <div class="card match-feed">${scoreboard}<div class="board-heading"><b>경기 개요</b></div><div class="scroll" id="overview">${overviewHTML(log,f)}</div></div>
     <div class="seg">${SPEEDS.map(s => `<button class="${(ui.speed || 16) === s ? 'on' : ''}" data-a="speed" data-s="${s}">${s}×</button>`).join('')}</div>
     <div style="display:flex;gap:6px"><button class="btn" id="pp" data-a="pp" style="flex:1;padding:0 6px">${I.pause}일시정지</button><button class="btn" data-a="nextHl" style="flex:1;padding:0 6px">다음 장면</button><button class="btn" data-a="toEnd" style="flex:1;padding:0 6px">끝으로</button></div>
     <div style="display:flex;gap:6px"><button class="btn pri" data-a="openLive" style="flex:1" ${ui.matchPhase === 'done' ? 'disabled' : ''}>전술·지시</button><button class="btn ${ui.matchPhase === 'done' ? 'gold' : ''}" data-a="report" style="flex:1">리포트${I.chevR}</button></div>
     ${app.live && app.live.shouts.length ? `<span class="lbl ell yel">지시: ${app.live.shouts.map(k => SHOUTS[k].label).join(' · ')}</span>` : ''}</div>`;
-  return topbar(app, '경기', '실시간 경기 분석') + `<div class="match-workspace">${scoreboard}<div class="match-grid"><section class="card match-pitch"><div class="board-heading"><b>실시간 전술판</b><span class="lbl">2D</span></div><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></section>${right}</div>${scrubBar(log,f,'m')}</div>`+livePanel(app)+tacMenuSheet(app);
+  return topbar(app, '경기', '실시간 경기 분석') + `<div class="match-workspace"><div class="match-grid"><section class="card match-pitch"><canvas class="match-canvas" id="mc" aria-label="경기 2D 화면"></canvas></section>${right}</div>${scrubBar(log,f,'m')}</div>`+livePanel(app)+tacMenuSheet(app);
 }
 
 export function after(app, root) {
@@ -111,9 +116,9 @@ export function after(app, root) {
       const s = scoreAt(log, f);
       const el = root.querySelector('#score'); if (el) el.textContent = `${s[0]} - ${s[1]}`;
       const ck = root.querySelector('#clock'); if (ck) ck.textContent = fmtClock(log, f);
-      const fd = root.querySelector('#feed'); if (fd && sec % 2 === 0) fd.innerHTML = feed(log, f); const ls=root.querySelector('#liveStats');if(ls)ls.innerHTML=liveStatsHTML(log,f);
+      const fd = root.querySelector('#feed'); if (fd && sec % 2 === 0) fd.innerHTML = feed(log, f); const ls=root.querySelector('#liveStats');if(ls)ls.innerHTML=liveStatsHTML(log,f);const ov=root.querySelector('#overview');if(ov)ov.innerHTML=overviewHTML(log,f);
     },
-    onEnd: () => { app.ui.matchPhase = 'done'; const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, log.nFrames - 1); const b = root.querySelector('[data-a="report"]'); if (b) b.classList.add('gold'); },
+    onEnd: () => { app.ui.matchPhase = 'done'; const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, log.nFrames - 1); const ov = root.querySelector('#overview'); if (ov) ov.innerHTML = overviewHTML(log, log.nFrames - 1); const b = root.querySelector('[data-a="report"]'); if (b) b.classList.add('gold'); },
     onState: playing => { const b = root.querySelector('#pp'); if (b) b.innerHTML = playing ? `${I.pause}일시정지` : `${I.play}재생`; },
   });
   if (wasPlaying && app.ui.matchPhase === 'live') replay.play();
@@ -128,7 +133,7 @@ function syncTo(app, root, log, f) {
   app.ui.liveFrame = f; lastSync();
   const s = scoreAt(log, f), el = root.querySelector('#score'); if (el) el.textContent = `${s[0]} - ${s[1]}`;
   const ck = root.querySelector('#clock'); if (ck) ck.textContent = fmtClock(log, f);
-  const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, f); const ls=root.querySelector('#liveStats');if(ls)ls.innerHTML=liveStatsHTML(log,f);
+  const fd = root.querySelector('#feed'); if (fd) fd.innerHTML = feed(log, f); const ls=root.querySelector('#liveStats');if(ls)ls.innerHTML=liveStatsHTML(log,f);const ov=root.querySelector('#overview');if(ov)ov.innerHTML=overviewHTML(log,f);
   const tp = root.querySelector('#mtlpos'); if (tp) tp.style.left = (f / log.nFrames * 100) + '%';
   const tt = root.querySelector('#mtltime'); if (tt) tt.textContent = fmtClock(log, f);
 }
@@ -245,6 +250,6 @@ export const actions = {
     app.root.querySelectorAll('[data-a="speed"]').forEach(b => b.classList.toggle('on', +b.dataset.s === app.ui.speed));
     replay.play();
   },
-  toEnd(app) { if (replay) { replay.pause(); replay.seek(app.matchLog.nFrames - 1); } app.ui.matchPhase = 'done'; const fd = app.root.querySelector('#feed'); if (fd) fd.innerHTML = feed(app.matchLog, app.matchLog.nFrames - 1); },
+  toEnd(app) { if (replay) { replay.pause(); replay.seek(app.matchLog.nFrames - 1); } app.ui.matchPhase = 'done'; const fd = app.root.querySelector('#feed'); if (fd) fd.innerHTML = feed(app.matchLog, app.matchLog.nFrames - 1); const ov = app.root.querySelector('#overview'); if (ov) ov.innerHTML = overviewHTML(app.matchLog, app.matchLog.nFrames - 1); },
   report(app) { leave(); app.ui.liveFrame = 0; const id = app.ui.lastMatchId; app.ui.matchPhase = 'pre'; app.go('records', { recordId: id, reportTab: 'summary' }); },
 };

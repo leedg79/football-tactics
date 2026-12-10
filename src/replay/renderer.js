@@ -13,7 +13,7 @@ export function drawPitch(ctx, cw, ch, pad = 10) {
   // 잔디 줄무늬
   const stripes = 14;
   for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 ? '#263c4c' : '#213443';
+    ctx.fillStyle = i % 2 ? '#2f6b3f' : '#2a6139';   // 잔디(어두운 화면에 맞춘 차분한 초록)
     ctx.fillRect(pad + (i * L / stripes) * sx, pad, (L / stripes) * sx + 1, W * sy);
   }
   const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.3, cw / 2, ch / 2, Math.max(cw, ch) * 0.7);
@@ -68,7 +68,7 @@ export function createReplay(canvas, log, opts = {}) {
   function draw() {
     const { w, h, dpr } = size();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const pad = 10 * dpr;
+    const pad = 4 * dpr;
     const { X, Y, sx, sy } = drawPitch(ctx, w, h, pad);
     if (api.overlay) api.overlay(ctx, Math.round(frame), { X, Y, sx, sy, dpr });
     const f0 = Math.floor(frame), f1 = Math.min(log.nFrames - 1, f0 + 1), t = frame - f0;
